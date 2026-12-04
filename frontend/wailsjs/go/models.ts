@@ -14,6 +14,60 @@ export namespace main {
 	        this.hasPassword = source["hasPassword"];
 	    }
 	}
+	export class TrafficSampleDTO {
+	    t: number;
+	    down: number;
+	    up: number;
+
+	    static createFrom(source: any = {}) {
+	        return new TrafficSampleDTO(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.t = source["t"];
+	        this.down = source["down"];
+	        this.up = source["up"];
+	    }
+	}
+	export class TrafficDTO {
+	    sessionDown: number;
+	    sessionUp: number;
+	    peakDown: number;
+	    peakUp: number;
+	    samples: TrafficSampleDTO[];
+
+	    static createFrom(source: any = {}) {
+	        return new TrafficDTO(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionDown = source["sessionDown"];
+	        this.sessionUp = source["sessionUp"];
+	        this.peakDown = source["peakDown"];
+	        this.peakUp = source["peakUp"];
+	        this.samples = this.convertValues(source["samples"], TrafficSampleDTO);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class AppState {
 	    version: string;
 	    displayVersion: string;
@@ -27,6 +81,7 @@ export namespace main {
 	    lang: string;
 	    dataDir: string;
 	    updatesDir: string;
+	    traffic: TrafficDTO;
 
 	    static createFrom(source: any = {}) {
 	        return new AppState(source);
@@ -46,6 +101,7 @@ export namespace main {
 	        this.lang = source["lang"];
 	        this.dataDir = source["dataDir"];
 	        this.updatesDir = source["updatesDir"];
+	        this.traffic = this.convertValues(source["traffic"], TrafficDTO);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

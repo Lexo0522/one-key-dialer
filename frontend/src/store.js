@@ -201,6 +201,36 @@ export function patchPrefs(patch) {
   persistPrefs()
 }
 
+/**
+ * 用代理进程的统计快照续接本地状态。
+ *
+ * UI 进程随窗口生死（关窗即退出、再次打开是新进程），流量统计若只存在
+ * 前端内存里，每次打开窗口都会从零开始，与托盘 tooltip 的累计值矛盾。
+ * 快照来自 Bootstrap，包含会话累计 / 峰值 / 近 10 分钟采样窗口。
+ *
+ * @param {any} t 快照
+ * @param {boolean} online 快照时刻的有效在线状态：离线说明本次会话已结束、
+ *   后端累计已清零，此时不得把快照写回本地（否则会把断开事件刚清掉的旧值救回来）
+ */
+function applyTrafficSnapshot(t, online) {
+  if (!t) return
+  if (online) {
+    // 事件可能先于 Bootstrap 响应到达：累计值只增不减，取较大者避免回退
+    state.sessionUp = Math.max(state.sessionUp, t.sessionUp || 0)
+    state.sessionDown = Math.max(state.sessionDown, t.sessionDown || 0)
+    state.peakUp = Math.max(state.peakUp, t.peakUp || 0)
+    state.peakDown = Math.max(state.peakDown, t.peakDown || 0)
+  }
+  const seeded = Array.isArray(t.samples) ? t.samples : []
+  if (!seeded.length) return
+  // 后端窗口更完整：以它打底，补上 Bootstrap 往返期间新到的采样
+  const lastT = seeded[seeded.length - 1].t
+  const fresh = state.samples.filter((s) => s.t > lastT)
+  state.samples = seeded
+    .map((s) => ({ t: s.t, down: s.down || 0, up: s.up || 0 }))
+    .concat(fresh)
+}
+
 export async function bootstrap() {
   const s = await api.Bootstrap()
   state.version = s.version
@@ -210,6 +240,7 @@ export async function bootstrap() {
   state.online = s.online
   state.sysOnline = !!s.sysOnline
   state.logs = s.logs || []
+  applyTrafficSnapshot(s.traffic, !!(s.online || s.sysOnline))
   state.autoStartEnabled = s.autoStartEnabled
   state.themePref = s.settings.uiTheme || 'system'
   state.dataDir = s.dataDir
@@ -262,7 +293,15 @@ export function bindEvents() {
     if (!p) return
     state.downSpeed = p.down || 0
     state.upSpeed = p.up || 0
-    // 有效在线（本应用拨号 ∨ 系统直连）才记录：采样入图、会话累计与峰值
+    // 会话累计 / 峰值以代理进程为准：关窗再开、采样间隔抖动都不会失真
+    const authoritative = typeof p.sessionUp === 'number'
+    if (authoritative) {
+      state.sessionUp = p.sessionUp
+      state.sessionDown = p.sessionDown || 0
+      state.peakUp = p.peakUp || 0
+      state.peakDown = p.peakDown || 0
+    }
+    // 有效在线（本应用拨号 ∨ 系统直连）才记录：采样入图
     if (!(state.online || state.sysOnline) || !state.prefs.sniffing) return
     const now = Date.now()
     state.samples.push({ t: now, up: state.upSpeed, down: state.downSpeed })
@@ -272,10 +311,13 @@ export function bindEvents() {
     if (state.samples.length > SNIFF_MAX_POINTS) {
       state.samples.splice(0, state.samples.length - SNIFF_MAX_POINTS)
     }
-    state.sessionUp += state.upSpeed
-    state.sessionDown += state.downSpeed
-    if (state.upSpeed > state.peakUp) state.peakUp = state.upSpeed
-    if (state.downSpeed > state.peakDown) state.peakDown = state.downSpeed
+    // 兜底（mock / 旧后端不带累计字段）：按速率近似累加
+    if (!authoritative) {
+      state.sessionUp += state.upSpeed
+      state.sessionDown += state.downSpeed
+      if (state.upSpeed > state.peakUp) state.peakUp = state.upSpeed
+      if (state.downSpeed > state.peakDown) state.peakDown = state.downSpeed
+    }
   })
 
   on(EV.uptime, (sec) => {

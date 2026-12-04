@@ -93,8 +93,12 @@ type App struct {
 	sessionUp        int64
 	downSpeed        int64
 	upSpeed          int64
-	pendingUser      string
-	pendingPass      []byte
+	// 会话流量峰值与近 10 分钟采样窗口（mu 保护，见 app_traffic.go）。
+	trafficPeakDown int64
+	trafficPeakUp   int64
+	trafficSamples  []TrafficSampleDTO
+	pendingUser     string
+	pendingPass     []byte
 
 	updateMu   sync.Mutex
 	updateBusy bool
@@ -205,12 +209,19 @@ func (a *App) startup(ctx context.Context) {
 		func(s service.SpeedSample) {
 			a.mu.Lock()
 			a.downSpeed, a.upSpeed = s.DownBytesPerSec, s.UpBytesPerSec
-			a.sessionDown += s.DownDelta
-			a.sessionUp += s.UpDelta
+			a.recordTrafficLocked(s, time.Now().UnixMilli())
+			payload := SpeedPayload{
+				Down:        s.DownBytesPerSec,
+				Up:          s.UpBytesPerSec,
+				SessionDown: a.sessionDown,
+				SessionUp:   a.sessionUp,
+				PeakDown:    a.trafficPeakDown,
+				PeakUp:      a.trafficPeakUp,
+			}
 			a.mu.Unlock()
-			a.emit(EvtSpeed, SpeedPayload{Down: s.DownBytesPerSec, Up: s.UpBytesPerSec})
+			a.emit(EvtSpeed, payload)
 		},
-		func() { a.emit(EvtSpeed, SpeedPayload{Down: 0, Up: 0}) },
+		func() { a.emit(EvtSpeed, a.speedPayload(0, 0)) },
 		a.refreshTray,
 		func(seconds int64) { a.emit(EvtUptime, seconds) })
 
@@ -397,6 +408,7 @@ func (a *App) Bootstrap() AppState {
 		Lang:             i18n.Lang(),
 		DataDir:          a.dataDir,
 		UpdatesDir:       platform.UpdatesDir(),
+		Traffic:          a.trafficSnapshot(),
 	}
 }
 
