@@ -68,7 +68,8 @@ export const EV = {
   lang: 'app:lang',
   wifi: 'app:wifi',
   dial: 'app:dial',
-  diag: 'app:diag'
+  diag: 'app:diag',
+  quality: 'app:quality'
 }
 
 /** 订阅后端事件；返回取消订阅函数。 */
@@ -128,7 +129,8 @@ const MOCK_STATE = {
   theme: 'light',
   lang: 'zh',
   dataDir: 'C:\\Users\\Xing\\AppData\\Roaming\\PPoEDialer',
-  updatesDir: 'C:\\Users\\Xing\\AppData\\Roaming\\PPoEDialer\\updates'
+  updatesDir: 'C:\\Users\\Xing\\AppData\\Roaming\\PPoEDialer\\updates',
+  quality: { latencyMs: 0, jitterMs: 0, lossPct: 0, source: '' }
 }
 
 class Bus {

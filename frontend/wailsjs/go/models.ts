@@ -14,7 +14,26 @@ export namespace main {
 	        this.hasPassword = source["hasPassword"];
 	    }
 	}
-	export class TrafficSampleDTO {
+	export class QualityDTO {
+    latencyMs: number;
+    jitterMs: number;
+    lossPct: number;
+    source: string;
+
+    static createFrom(source: any = {}) {
+        return new QualityDTO(source);
+    }
+
+    constructor(source: any = {}) {
+        if ('string' === typeof source) source = JSON.parse(source);
+        this.latencyMs = source["latencyMs"];
+        this.jitterMs = source["jitterMs"];
+        this.lossPct = source["lossPct"];
+        this.source = source["source"];
+    }
+}
+
+export class TrafficSampleDTO {
 	    t: number;
 	    down: number;
 	    up: number;
@@ -82,6 +101,7 @@ export namespace main {
 	    dataDir: string;
 	    updatesDir: string;
 	    traffic: TrafficDTO;
+	    quality: QualityDTO;
 
 	    static createFrom(source: any = {}) {
 	        return new AppState(source);
@@ -99,6 +119,7 @@ export namespace main {
 	        this.autoStartEnabled = source["autoStartEnabled"];
 	        this.theme = source["theme"];
 	        this.lang = source["lang"];
+	        this.quality = this.convertValues(source["quality"], QualityDTO);
 	        this.dataDir = source["dataDir"];
 	        this.updatesDir = source["updatesDir"];
 	        this.traffic = this.convertValues(source["traffic"], TrafficDTO);

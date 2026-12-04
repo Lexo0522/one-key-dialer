@@ -23,6 +23,10 @@ type NetworkMonitorService struct {
 	onSpeedUnavail   func()
 	onTooltipRefresh func()
 	onUptimeTick     func(seconds int64)
+	// qualitySupplier 测量一次往返时延；onQuality 接收窗口统计。
+	// 两者都为 nil 时不启动质量采样（测试与无网卡环境可省略）。
+	qualitySupplier func() (rttMs int64, source string, ok bool)
+	onQuality       func(QualitySample)
 
 	mu     sync.Mutex
 	cancel chan struct{}
@@ -31,7 +35,8 @@ type NetworkMonitorService struct {
 // NewNetworkMonitorService 构造网络监控服务。
 func NewNetworkMonitorService(isOnline func() bool, trafficSupplier func() (int64, int64, bool),
 	connectTime func() int64, onSpeedSample func(SpeedSample), onSpeedUnavail func(),
-	onTooltipRefresh func(), onUptimeTick func(int64)) *NetworkMonitorService {
+	onTooltipRefresh func(), onUptimeTick func(int64),
+	qualitySupplier func() (int64, string, bool), onQuality func(QualitySample)) *NetworkMonitorService {
 	return &NetworkMonitorService{
 		isOnline:         isOnline,
 		trafficSupplier:  trafficSupplier,
@@ -40,6 +45,8 @@ func NewNetworkMonitorService(isOnline func() bool, trafficSupplier func() (int6
 		onSpeedUnavail:   onSpeedUnavail,
 		onTooltipRefresh: onTooltipRefresh,
 		onUptimeTick:     onUptimeTick,
+		qualitySupplier:  qualitySupplier,
+		onQuality:        onQuality,
 	}
 }
 
@@ -53,6 +60,12 @@ func (m *NetworkMonitorService) Start() {
 	cancel := make(chan struct{})
 	m.cancel = cancel
 	m.mu.Unlock()
+
+	// 质量采样单独一条 goroutine：一次探测最长可能等到 ICMP 超时再回退
+	// HTTP，不能和 1 秒 tick 的流量采样挤在同一个循环里。
+	if m.qualitySupplier != nil && m.onQuality != nil {
+		go m.runQuality(cancel)
+	}
 
 	go func() {
 		ticker := time.NewTicker(time.Second)
@@ -136,6 +149,36 @@ func (m *NetworkMonitorService) Start() {
 			}()
 		}
 	}()
+}
+
+// runQuality 周期性测量时延并统计窗口内的时延 / 抖动 / 丢包。
+// 离线时不采样也不污染窗口：清空一次并推一个空样本，界面据此清掉旧值。
+func (m *NetworkMonitorService) runQuality(cancel chan struct{}) {
+	ticker := time.NewTicker(qualityIntervalMs * time.Millisecond)
+	defer ticker.Stop()
+	var tracker qualityTracker
+	cleared := false
+	for {
+		select {
+		case <-cancel:
+			return
+		case <-ticker.C:
+		}
+		func() {
+			defer func() { _ = recover() }()
+			if !m.isOnline() {
+				if !cleared {
+					tracker = qualityTracker{}
+					m.onQuality(QualitySample{})
+					cleared = true
+				}
+				return
+			}
+			cleared = false
+			rtt, src, ok := m.qualitySupplier()
+			m.onQuality(tracker.record(rtt, src, ok))
+		}()
+	}
 }
 
 // Stop 停止采样。

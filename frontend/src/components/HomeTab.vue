@@ -30,6 +30,10 @@
             <i class="fas fa-pause"></i>{{ t('home.chart.paused') }}
           </span>
           <span v-else-if="!displayData.length" class="hint-chip">{{ t('home.chart.empty') }}</span>
+          <!-- 链路质量：近 1 分钟窗口的时延/抖动/丢包 -->
+          <span v-if="qualityChip" class="hint-chip quality" :class="qualityTone" :title="t('home.quality.tip')">
+            <i class="fas fa-heartbeat"></i>{{ qualityChip }}
+          </span>
         </div>
       </div>
 
@@ -1142,6 +1146,26 @@ watch(
   }
 )
 
+// ------------------------------------------------------------ 链路质量 ----
+
+// 质量 chip：离线或无样本时不显示，避免界面出现一排 0
+const qualityChip = computed(() => {
+  const q = state.quality || {}
+  if (!(state.online || state.sysOnline)) return ''
+  if (!q.source) return ''
+  // PPPoE 对端常常不足 1ms，RoundTripTime 会是 0；显示成 <1 比 0ms 诚实
+  const lat = q.latencyMs > 0 ? q.latencyMs : '<1'
+  return tf('home.quality.chip', lat, q.jitterMs, q.lossPct)
+})
+
+// 分级只看丢包与时延两个硬指标：丢包优先，时延次之
+const qualityTone = computed(() => {
+  const q = state.quality || {}
+  if ((q.lossPct || 0) >= 5) return 'bad'
+  if ((q.latencyMs || 0) >= 150) return 'warn'
+  return 'ok'
+})
+
 // ------------------------------------------------------------ 状态卡片 ----
 
 const statCards = computed(() => {
@@ -1310,6 +1334,25 @@ const statCards = computed(() => {
 
 .hint-chip.paused {
   color: var(--c-warning);
+}
+
+/* 链路质量 chip：颜色分级只用文字色，不抢流量图的视觉重心 */
+.hint-chip.quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hint-chip.quality.ok {
+  color: var(--c-success);
+}
+
+.hint-chip.quality.warn {
+  color: var(--c-warning);
+}
+
+.hint-chip.quality.bad {
+  color: var(--c-danger);
 }
 
 /* 图表区：CV 的绘图盒子（圆角 + 悬停底色），高度固定 130px */

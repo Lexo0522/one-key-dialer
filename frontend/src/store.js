@@ -54,6 +54,8 @@ export const state = reactive({
 
   // 状态栏 / 首页
   downSpeed: 0,
+  // 链路质量（时延/抖动/丢包），由代理进程每 5 秒采样、按 1 分钟窗口统计
+  quality: { latencyMs: 0, jitterMs: 0, lossPct: 0, source: '' },
   upSpeed: 0,
   uptimeSeconds: -1,
 
@@ -241,6 +243,7 @@ export async function bootstrap() {
   state.sysOnline = !!s.sysOnline
   state.logs = s.logs || []
   applyTrafficSnapshot(s.traffic, !!(s.online || s.sysOnline))
+  if (s.quality) state.quality = { ...state.quality, ...s.quality }
   state.autoStartEnabled = s.autoStartEnabled
   state.themePref = s.settings.uiTheme || 'system'
   state.dataDir = s.dataDir
@@ -286,6 +289,16 @@ export function bindEvents() {
       state.uptimeSeconds = -1
       // 断开即结束本次嗅探会话：清空滚动窗口与会话统计
       resetSniffing()
+    }
+  })
+
+  on(EV.quality, (p) => {
+    if (!p) return
+    state.quality = {
+      latencyMs: p.latencyMs || 0,
+      jitterMs: p.jitterMs || 0,
+      lossPct: p.lossPct || 0,
+      source: p.source || ''
     }
   })
 

@@ -32,6 +32,7 @@ const (
 	EvtWifi     = "app:wifi"
 	EvtDial     = "app:dial"
 	EvtDiag     = "app:diag"
+	EvtQuality  = "app:quality"
 )
 
 // 更新阶段标识：随 app:update 事件下发，前端据此决定弹窗形态与可用操作。
@@ -93,6 +94,7 @@ type App struct {
 	sessionUp        int64
 	downSpeed        int64
 	upSpeed          int64
+	quality          service.QualitySample
 	// 会话流量峰值与近 10 分钟采样窗口（mu 保护，见 app_traffic.go）。
 	trafficPeakDown int64
 	trafficPeakUp   int64
@@ -223,7 +225,14 @@ func (a *App) startup(ctx context.Context) {
 		},
 		func() { a.emit(EvtSpeed, a.speedPayload(0, 0)) },
 		a.refreshTray,
-		func(seconds int64) { a.emit(EvtUptime, seconds) })
+		func(seconds int64) { a.emit(EvtUptime, seconds) },
+		func() (int64, string, bool) { return service.LatencyProbe(a.probeConfig()) },
+		func(q service.QualitySample) {
+			a.mu.Lock()
+			a.quality = q
+			a.mu.Unlock()
+			a.emit(EvtQuality, q)
+		})
 
 	a.diag = service.NewDiagnostics(a.ras, a.logSvc)
 
@@ -409,6 +418,7 @@ func (a *App) Bootstrap() AppState {
 		DataDir:          a.dataDir,
 		UpdatesDir:       platform.UpdatesDir(),
 		Traffic:          a.trafficSnapshot(),
+		Quality:          a.qualitySnapshot(),
 	}
 }
 

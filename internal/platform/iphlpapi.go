@@ -375,18 +375,25 @@ func printableASCII(s string) bool {
 }
 
 // IcmpReachable 用 IcmpSendEcho 原生探测主机可达性(与 ping -n 1 -w <timeoutMs> 等价)。
-// host 先按 IPv4 字面量解析,失败再走 DNS(2 秒上限,与 ping 解析失败同等处理)。
 func IcmpReachable(host string, timeoutMs int) bool {
-	ip, ok := resolveIPv4(host)
-	if !ok {
-		return false
+	_, ok := IcmpProbe(host, timeoutMs)
+	return ok
+}
+
+// IcmpProbe 探测主机可达性并返回往返时延（毫秒）。
+// host 先按 IPv4 字面量解析,失败再走 DNS(2 秒上限,与 ping 解析失败同等处理)。
+// 可达性判定与 IcmpReachable 完全同源，后者只是丢弃时延的薄封装。
+func IcmpProbe(host string, timeoutMs int) (rttMs int, ok bool) {
+	ip, okIP := resolveIPv4(host)
+	if !okIP {
+		return 0, false
 	}
 	if timeoutMs < 100 {
 		timeoutMs = 1000
 	}
 	h, _, _ := procIcmpCreateFile.Call()
 	if h == 0 || h == ^uintptr(0) {
-		return false
+		return 0, false
 	}
 	defer func() { _, _, _ = procIcmpCloseHandle.Call(h) }()
 
@@ -404,10 +411,14 @@ func IcmpReachable(host string, timeoutMs int) bool {
 		uintptr(unsafe.Pointer(&reply[0])), uintptr(len(reply)),
 		uintptr(timeoutMs))
 	if r1 == 0 {
-		return false // 0 个回复
+		return 0, false // 0 个回复
 	}
 	// ICMP_ECHO_REPLY.Status 偏移 4;IP_SUCCESS = 0
-	return binary.LittleEndian.Uint32(reply[4:8]) == 0
+	if binary.LittleEndian.Uint32(reply[4:8]) != 0 {
+		return 0, false
+	}
+	// ICMP_ECHO_REPLY.RoundTripTime 偏移 8（ULONG，毫秒）
+	return int(binary.LittleEndian.Uint32(reply[8:12])), true
 }
 
 // resolveIPv4 解析主机为 IPv4 四字节;字面量优先,DNS 限时 2 秒。
