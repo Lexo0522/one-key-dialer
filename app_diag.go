@@ -227,11 +227,31 @@ func (a *App) runDiagnostics() {
 		lines = append(lines, i18n.T("diag.probeSkipped"))
 	}
 
-	// ⑤ 试拨验证（仅离线 + 凭据齐全 + 拨号器空闲）
+	// ⑤ MTU 黑洞检查（仅在线；离线时路径 MTU 无意义）
+	if online {
+		mtu := service.DiagnoseMTUFor(a.probeConfig())
+		mtuOk := !mtu.Blackhole()
+		text := i18n.T("diag.mtuUnchecked")
+		switch {
+		case !mtu.Checked:
+			// 探测手段不可用不算失败，只是没有结论
+			mtuOk = true
+		case mtu.Blackhole():
+			text = i18n.Tf("diag.mtuBlackhole", mtu.PathMTU, mtu.LocalMTU)
+		default:
+			text = i18n.Tf("diag.mtuOk", mtu.PathMTU, mtu.LocalMTU)
+		}
+		okAll = okAll && mtuOk
+		a.emitDiagStep(5, mtuOk, text)
+		lines = append(lines, text)
+		a.logSvc.Info("[diag] " + mtu.Summary())
+	}
+
+	// ⑥ 试拨验证（仅离线 + 凭据齐全 + 拨号器空闲）
 	if !online {
 		stepDial, dialOk := a.diagTrialDial(credOk)
 		okAll = okAll && dialOk
-		a.emitDiagStep(5, dialOk, stepDial)
+		a.emitDiagStep(6, dialOk, stepDial)
 		lines = append(lines, stepDial)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -384,6 +385,35 @@ func IcmpReachable(host string, timeoutMs int) bool {
 // host 先按 IPv4 字面量解析,失败再走 DNS(2 秒上限,与 ping 解析失败同等处理)。
 // 可达性判定与 IcmpReachable 完全同源，后者只是丢弃时延的薄封装。
 func IcmpProbe(host string, timeoutMs int) (rttMs int, ok bool) {
+	const payloadSize = 32 // 与 ping.exe 默认载荷一致
+	return icmpEcho(host, payloadSize, timeoutMs, false)
+}
+
+// ipFlagDF IP_OPTION_INFORMATION.Flags 的「不分片」位（IP_FLAG_DF）。
+const ipFlagDF = 0x02
+
+// ipOptionInformation 与 Win32 IP_OPTION_INFORMATION 一致（x64 共 16 字节）。
+type ipOptionInformation struct {
+	TTL         uint8
+	TOS         uint8
+	Flags       uint8
+	OptionsSize uint8
+	OptionsData unsafe.Pointer
+}
+
+// IcmpProbeDF 用不分片（DF）标志探测：payloadSize 是 ICMP 数据长度，
+// 线路上总长 = payloadSize + 20（IPv4 头）+ 8（ICMP 头）。
+// 用于测量路径 MTU：大于路径 MTU 的 DF 报文会被丢弃或触发
+// 「需要分片」的 ICMP 错误，函数返回 false。
+func IcmpProbeDF(host string, payloadSize, timeoutMs int) (rttMs int, ok bool) {
+	if payloadSize <= 0 {
+		return 0, false
+	}
+	return icmpEcho(host, payloadSize, timeoutMs, true)
+}
+
+// icmpEcho 发送一次 ICMP Echo 并等待回复。df 为 true 时置不分片标志。
+func icmpEcho(host string, payloadSize, timeoutMs int, df bool) (rttMs int, ok bool) {
 	ip, okIP := resolveIPv4(host)
 	if !okIP {
 		return 0, false
@@ -397,7 +427,6 @@ func IcmpProbe(host string, timeoutMs int) (rttMs int, ok bool) {
 	}
 	defer func() { _, _, _ = procIcmpCloseHandle.Call(h) }()
 
-	const payloadSize = 32 // 与 ping.exe 默认载荷一致
 	req := make([]byte, payloadSize)
 	for i := range req {
 		req[i] = 'a' + byte(i%26)
@@ -406,12 +435,19 @@ func IcmpProbe(host string, timeoutMs int) (rttMs int, ok bool) {
 	reply := make([]byte, 64+payloadSize+8)
 	// IPAddr 为网络字节序 DWORD:按小端打包即为 inet_addr 的返回值
 	addr := binary.LittleEndian.Uint32(ip[:])
+
+	var optPtr uintptr
+	if df {
+		opt := ipOptionInformation{TTL: 128, Flags: ipFlagDF}
+		optPtr = uintptr(unsafe.Pointer(&opt))
+		defer runtime.KeepAlive(&opt)
+	}
 	r1, _, _ := procIcmpSendEcho.Call(h, uintptr(addr),
-		uintptr(unsafe.Pointer(&req[0])), payloadSize, 0,
+		uintptr(unsafe.Pointer(&req[0])), uintptr(payloadSize), optPtr,
 		uintptr(unsafe.Pointer(&reply[0])), uintptr(len(reply)),
 		uintptr(timeoutMs))
 	if r1 == 0 {
-		return 0, false // 0 个回复
+		return 0, false // 0 个回复：超时，或本地就因超过 MTU 发不出去
 	}
 	// ICMP_ECHO_REPLY.Status 偏移 4;IP_SUCCESS = 0
 	if binary.LittleEndian.Uint32(reply[4:8]) != 0 {
@@ -419,6 +455,37 @@ func IcmpProbe(host string, timeoutMs int) (rttMs int, ok bool) {
 	}
 	// ICMP_ECHO_REPLY.RoundTripTime 偏移 8（ULONG，毫秒）
 	return int(binary.LittleEndian.Uint32(reply[8:12])), true
+}
+
+// InterfaceMtuFor 返回访问 dst 所走接口的 MTU。
+// 用于 MTU 黑洞判定：本地接口 MTU 大于路径 MTU 时，「小包通、大包挂」，
+// 表现为能 ping 通但网页打不开、下载卡死。
+func InterfaceMtuFor(dst string) (uint32, bool) {
+	ip, ok := resolveIPv4(dst)
+	if !ok {
+		return 0, false
+	}
+	var best uint32
+	addr := binary.LittleEndian.Uint32(ip[:])
+	if r1, _, _ := procGetBestInterface.Call(uintptr(addr),
+		uintptr(unsafe.Pointer(&best))); r1 != 0 || best == 0 {
+		return 0, false
+	}
+	buf, num, ok := getIfTableBytes()
+	if !ok {
+		return 0, false
+	}
+	for i := 0; i < num; i++ {
+		off := 4 + i*int(mibIfRowSize)
+		if off+int(mibIfRowSize) > len(buf) {
+			break
+		}
+		row := (*mibIfRow)(unsafe.Pointer(&buf[off]))
+		if row.Index == best {
+			return row.Mtu, true
+		}
+	}
+	return 0, false
 }
 
 // resolveIPv4 解析主机为 IPv4 四字节;字面量优先,DNS 限时 2 秒。
