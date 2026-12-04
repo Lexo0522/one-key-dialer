@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Lexo0522/one-key-dialer/internal/i18n"
 	"github.com/Lexo0522/one-key-dialer/internal/service"
 	"github.com/Lexo0522/one-key-dialer/internal/storage"
 	"github.com/Lexo0522/one-key-dialer/internal/update"
@@ -246,6 +247,11 @@ func TestUpdateBusyResetInvariant(t *testing.T) {
 // 标准用户跑 per-machine MSI 升级时只报 1603，用户无从行动；要能识别
 // UAC 拒绝（1223）与 error 1730（无管理员权限），给出可操作的文案。
 func TestUpdateFailureMessage(t *testing.T) {
+	// CI runner 系统语言可能是英文，文案断言固定用中文，避免随环境漂移。
+	prev := i18n.Lang()
+	i18n.SetLang(i18n.ZH)
+	t.Cleanup(func() { i18n.SetLang(prev) })
+
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "msi-install.log")
 
