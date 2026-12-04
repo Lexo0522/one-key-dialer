@@ -98,6 +98,13 @@ func (m *NetworkMonitorService) Start() {
 				}
 				lastOnline = online
 
+				// 离线时 1 秒一次的 tick 没有意义（采样本来 30 秒才做一次，
+				// 在线时长恒为 0），降到 5 秒一跳，省掉无谓的唤醒与探测调用。
+				if !online && tick%5 != 0 {
+					tick++
+					return
+				}
+
 				// 离线时降低采样频率，减少计数器读取与前端刷新开销
 				interval := int64(3)
 				if !online {

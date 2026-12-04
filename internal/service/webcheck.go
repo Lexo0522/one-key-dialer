@@ -128,8 +128,9 @@ func probeOnce(client *http.Client, method, url string) bool {
 	if err != nil {
 		return false
 	}
-	// 部分站点对非常见 UA 拒答，用浏览器 UA 避免误判为不可达
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+	// 部分站点对非常见 UA 拒答，用浏览器 UA 避免误判为不可达。
+	// 口径集中定义在 model.BrowserUserAgent，与探测/门户用的 App UA 区分开。
+	req.Header.Set("User-Agent", model.BrowserUserAgent())
 	resp, err := client.Do(req)
 	if err != nil {
 		return false
