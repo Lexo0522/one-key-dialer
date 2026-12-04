@@ -111,12 +111,12 @@
         <div class="card-head">
           <div class="ip-heading-group">
             <div class="card-title"><i class="fas fa-globe-asia"></i>{{ t('home.ip.title') }}</div>
-            <span class="ip-badge" :class="{ proxied: ipInfo.viaProxy }">
-              <i :class="ipInfo.viaProxy ? 'fas fa-shield-alt' : 'fas fa-network-wired'"></i>
-              {{ ipInfo.viaProxy ? t('home.ip.viaProxy') : t('home.ip.direct') }}
+            <span class="ip-badge" :class="{ proxied: ipProxied }" :title="t('home.ip.egressTip')">
+              <i :class="ipProxied ? 'fas fa-shield-alt' : 'fas fa-network-wired'"></i>
+              {{ ipEgressLabel }}
             </span>
           </div>
-          <button class="duo-refresh" :disabled="ipBusy" :title="t('home.ip.refresh')" @click="refreshIpInfo">
+          <button class="duo-refresh" :disabled="ipBusy" :title="t('home.ip.refresh')" @click="refreshIpInfo(true)">
             <i class="fas fa-sync-alt" :class="{ spinning: ipBusy }"></i>
           </button>
         </div>
@@ -756,17 +756,26 @@ onMounted(() => {
     resizeObs.observe(chartWrap.value)
   }
   // IP 信息：进入首页即查询（与 CV 首页行为一致）；网站测速不自动跑，由用户点击触发
-  refreshIpInfo()
+  refreshIpInfo(true)
+  startIpPoll()
+  document.addEventListener('visibilitychange', onIpVisible)
+  window.addEventListener('focus', onIpFocus)
 })
 onBeforeUnmount(() => {
   if (resizeObs) resizeObs.disconnect()
   if (drawFrame !== null) cancelAnimationFrame(drawFrame)
   if (hoverFrame !== null) cancelAnimationFrame(hoverFrame)
   if (moveFrame !== null) cancelAnimationFrame(moveFrame)
+  stopIpPoll()
+  if (proxyRefreshTimer) clearTimeout(proxyRefreshTimer)
+  document.removeEventListener('visibilitychange', onIpVisible)
+  window.removeEventListener('focus', onIpFocus)
 })
 
 // ---------------------------------------------------- 网站测速 / IP 信息（Clash Verge 同款） ----
-// 延迟与 IP 归属均由代理侧直连测量（不经设置内的代理），浏览器 dev 走 bridge mock。
+// 测速跟随应用内代理开关；IP 查询再逐级回退到系统代理（固定 / PAC）与直连。
+// 卡片标注的是「本次查询的出口」，不是系统当前出口（TUN 类 VPN 不在代理层）。
+// 浏览器 dev 走 bridge mock。
 // 测速不自动触发（点刷新全测 / 点瓦片单测）；测试点全部数据化存于设置 speedSites：
 // 未配置过（null）时显示内置默认站点；右键任一瓦片可编辑/删除（内置站点同样可操作）；
 // 点 + 弹窗新增，图标可选。latencyMs: null 未测 | -1 失败 | >=0 毫秒；
@@ -788,7 +797,7 @@ const BUILTIN_SITES = [
 
 const latBusy = ref(false)
 const ipBusy = ref(false)
-const ipInfo = reactive({ ip: '', country: '', regionName: '', city: '', isp: '', as: '', timezone: '', localIp: '', viaProxy: false })
+const ipInfo = reactive({ ip: '', country: '', regionName: '', city: '', isp: '', as: '', timezone: '', localIp: '', viaProxy: false, egress: '' })
 // 按测试点 URL 记录结果与进行中状态（latencyMs: null 未测 | -1 失败 | >=0 毫秒）
 const latResults = reactive({})
 const testingMap = reactive({})
@@ -993,17 +1002,94 @@ function saveModal() {
   modal.open = false
 }
 
-async function refreshIpInfo() {
+// IP 查询节流与周期：按钮 / 切回窗口 / 代理设置变更 / 定时轮询共用同一入口，
+// 避免重复请求（ip-api 免费额度约 45 次/分钟，常态 1.5 次/分钟足够）。
+const IP_MIN_GAP_MS = 30 * 1000
+const IP_REFRESH_MS = 90 * 1000
+let lastIpAt = 0
+let ipTimer = null
+
+/**
+ * 查询公网出口信息。
+ * @param {boolean} force 用户明确动作（点刷新 / 改代理设置 / 刚上线）时越过节流
+ */
+async function refreshIpInfo(force = false) {
   if (ipBusy.value) return
+  if (!force && Date.now() - lastIpAt < IP_MIN_GAP_MS) return
   ipBusy.value = true
+  lastIpAt = Date.now()
   try {
     const info = await api.GetIPInfo()
-    if (info) Object.assign(ipInfo, info)
+    // 后端查询失败时仍会回传结构体（IP/归属为空）：保留上次结果，
+    // 避免一次网络抖动（或系统代理不可用）把整张卡片清空。
+    if (info && info.ip) Object.assign(ipInfo, info)
   } catch (e) {
     /* 查询失败时保留上次结果 */
   }
   ipBusy.value = false
 }
+
+// 出口标识：后端回显本次查询实际走的出口（direct / app-proxy / system-proxy），
+// 旧数据回退到 viaProxy。不能把「应用代理开关」当成「系统当前出口」来展示。
+const ipEgress = computed(() => ipInfo.egress || (ipInfo.viaProxy ? 'app-proxy' : 'direct'))
+const ipProxied = computed(() => ipEgress.value !== 'direct')
+const ipEgressLabel = computed(() => {
+  switch (ipEgress.value) {
+    case 'app-proxy':
+      return t('home.ip.viaProxy')
+    case 'system-proxy':
+      return t('home.ip.viaSystem')
+    default:
+      return t('home.ip.direct')
+  }
+})
+
+/** 定时轮询只在窗口可见且在线时进行：离线查询必然失败，白白占用 8 秒超时。 */
+function ipPollDue() {
+  return document.visibilityState === 'visible' && (state.online || state.sysOnline)
+}
+
+function startIpPoll() {
+  stopIpPoll()
+  ipTimer = setInterval(() => {
+    if (ipPollDue()) refreshIpInfo()
+  }, IP_REFRESH_MS)
+}
+
+function stopIpPoll() {
+  if (ipTimer) {
+    clearInterval(ipTimer)
+    ipTimer = null
+  }
+}
+
+/** 窗口重新可见 / 重新获得焦点（典型场景：去代理软件开了 VPN 再切回来）时重查。 */
+function onIpVisible() {
+  if (document.visibilityState === 'visible') refreshIpInfo()
+}
+
+function onIpFocus() {
+  refreshIpInfo()
+}
+
+// 应用内代理设置变化后立刻重查：出口换了，卡片必须跟着换（旧实现只改了
+// 设置项，卡片会一直显示上一个出口）。用签名串比较，避免后端回推相同
+// 设置时触发无谓查询。
+const proxySignature = () => {
+  const s = state.settings || {}
+  return [s.proxyEnabled, s.proxyType, s.proxyHost, s.proxyPort, s.proxyBypass, s.proxyAuthEnabled].join('|')
+}
+
+let proxyRefreshTimer = null
+watch(proxySignature, () => {
+  // 首帧 Bootstrap 填入 settings 属于初始化，不是用户改代理：跳过，
+  // 否则会在挂载查询之外再打一次（此时 settings 从 null 变为实际值）。
+  if (!state.ready) return
+  // 设置是「本地乐观更新 + 异步落盘」：立刻查询可能仍读到代理侧的旧配置，
+  // 相当于没刷新。稍等一拍既避开这个竞态，也合并快速连续的改动。
+  clearTimeout(proxyRefreshTimer)
+  proxyRefreshTimer = setTimeout(() => refreshIpInfo(true), 500)
+})
 
 const ipLocation = computed(() => {
   const parts = [ipInfo.country, ipInfo.regionName, ipInfo.city].filter(Boolean)
@@ -1052,7 +1138,7 @@ async function copyText(text) {
 watch(
   () => state.online || state.sysOnline,
   (live, was) => {
-    if (live && !was) refreshIpInfo()
+    if (live && !was) refreshIpInfo(true)
   }
 )
 
@@ -1428,7 +1514,7 @@ const statCards = computed(() => {
   color: var(--c-info);
 }
 
-/* IP 信息卡出口标识：后端随查询结果回显 viaProxy */
+/* IP 信息卡出口标识：后端随查询结果回显本次查询的出口（egress） */
 .ip-heading-group {
   display: flex;
   align-items: center;

@@ -139,8 +139,9 @@ type SiteLatencyDTO struct {
 }
 
 // IPInfoDTO 公网出口 IP 与归属信息。
-// 代理未启用时直连查询（显示拨号线路出口）；启用后经代理出口查询，
-// ViaProxy 回显本次数据的出口形态（供界面标识）。
+// 出口口径（逐级回退）：应用内代理 → 系统代理（固定代理 / PAC）→ 直连；
+// 测速不跟随系统代理。Egress 回显本次查询实际走的出口，界面据此标识，
+// 不能把「应用代理开关」当成「系统当前出口」。
 type IPInfoDTO struct {
 	Ip         string `json:"ip"`
 	Country    string `json:"country"`
@@ -150,7 +151,10 @@ type IPInfoDTO struct {
 	As         string `json:"as"`
 	Timezone   string `json:"timezone"`
 	LocalIp    string `json:"localIp"`
-	ViaProxy   bool   `json:"viaProxy"`
+	// ViaProxy 兼容字段，等价于 Egress != direct。
+	ViaProxy bool `json:"viaProxy"`
+	// Egress 出口标识：direct | app-proxy | system-proxy。
+	Egress string `json:"egress"`
 }
 
 // UpdatePayload 更新流程事件负载。

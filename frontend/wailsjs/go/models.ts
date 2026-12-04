@@ -169,6 +169,7 @@ export namespace main {
 	    timezone: string;
 	    localIp: string;
 	    viaProxy: boolean;
+	    egress: string;
 
 	    static createFrom(source: any = {}) {
 	        return new IPInfoDTO(source);
@@ -185,6 +186,7 @@ export namespace main {
 	        this.timezone = source["timezone"];
 	        this.localIp = source["localIp"];
 	        this.viaProxy = source["viaProxy"];
+	        this.egress = source["egress"];
 	    }
 	}
 	export class LangPayload {

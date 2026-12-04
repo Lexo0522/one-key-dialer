@@ -132,8 +132,10 @@ const zh = {
   'home.ip.timezone': '时区',
   'home.ip.unset': '未获取',
   'home.ip.copyHint': '点击复制',
-  'home.ip.viaProxy': '经代理',
-  'home.ip.direct': '直连',
+  'home.ip.viaProxy': '经应用代理',
+  'home.ip.viaSystem': '经系统代理',
+  'home.ip.direct': '直连查询',
+  'home.ip.egressTip': '本次查询实际使用的出口：应用代理 / 系统代理（含 PAC）/ 直连',
 
   // 灵动岛 Toast（拨号 Promise 回调的兜底文案，正文以后端事件为准）
   'toast.dial.success': '连接成功',
@@ -447,8 +449,10 @@ const en = {
   'home.ip.timezone': 'Timezone',
   'home.ip.unset': 'N/A',
   'home.ip.copyHint': 'Click to copy',
-  'home.ip.viaProxy': 'via proxy',
+  'home.ip.viaProxy': 'via app proxy',
+  'home.ip.viaSystem': 'via system proxy',
   'home.ip.direct': 'direct',
+  'home.ip.egressTip': 'Egress actually used by this query: app proxy / system proxy (incl. PAC) / direct',
 
   // Island toast (fallback copy for the dial promise callback; body comes from backend events)
   'toast.dial.success': 'Connected',
