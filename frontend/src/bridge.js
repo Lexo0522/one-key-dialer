@@ -69,7 +69,8 @@ export const EV = {
   wifi: 'app:wifi',
   dial: 'app:dial',
   diag: 'app:diag',
-  quality: 'app:quality'
+  quality: 'app:quality',
+  systemProxy: 'app:sysproxy'
 }
 
 /** 订阅后端事件；返回取消订阅函数。 */

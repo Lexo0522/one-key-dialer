@@ -204,7 +204,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { state, doDial, doDisconnect, formatSpeed, formatBytes, formatDuration, showToast, patchSettings } from '../store'
-import { api } from '../bridge'
+import { api, on, EV } from '../bridge'
 import { t, tf } from '../i18n'
 import iconBilibili from '../assets/sites/bilibili.svg'
 import iconBaidu from '../assets/sites/baidu.svg'
@@ -764,6 +764,8 @@ onMounted(() => {
   startIpPoll()
   document.addEventListener('visibilitychange', onIpVisible)
   window.addEventListener('focus', onIpFocus)
+  // 系统代理被外部切换（代理软件/VPN）时后端会推事件：立即刷新，不等轮询
+  offSysProxy = on(EV.systemProxy, () => refreshIpInfo(true))
 })
 onBeforeUnmount(() => {
   if (resizeObs) resizeObs.disconnect()
@@ -774,6 +776,7 @@ onBeforeUnmount(() => {
   if (proxyRefreshTimer) clearTimeout(proxyRefreshTimer)
   document.removeEventListener('visibilitychange', onIpVisible)
   window.removeEventListener('focus', onIpFocus)
+  if (offSysProxy) offSysProxy()
 })
 
 // ---------------------------------------------------- 网站测速 / IP 信息（Clash Verge 同款） ----
@@ -1085,6 +1088,8 @@ const proxySignature = () => {
 }
 
 let proxyRefreshTimer = null
+// 系统代理变更事件的取消订阅句柄
+let offSysProxy = null
 watch(proxySignature, () => {
   // 首帧 Bootstrap 填入 settings 属于初始化，不是用户改代理：跳过，
   // 否则会在挂载查询之外再打一次（此时 settings 从 null 变为实际值）。

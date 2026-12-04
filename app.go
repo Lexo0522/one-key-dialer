@@ -21,18 +21,19 @@ import (
 
 // 事件名（前后端通信契约）
 const (
-	EvtLog      = "app:log"
-	EvtStatus   = "app:status"
-	EvtSpeed    = "app:speed"
-	EvtUptime   = "app:uptime"
-	EvtSettings = "app:settings"
-	EvtUpdate   = "app:update"
-	EvtNotify   = "app:notify"
-	EvtLang     = "app:lang"
-	EvtWifi     = "app:wifi"
-	EvtDial     = "app:dial"
-	EvtDiag     = "app:diag"
-	EvtQuality  = "app:quality"
+	EvtLog         = "app:log"
+	EvtStatus      = "app:status"
+	EvtSpeed       = "app:speed"
+	EvtUptime      = "app:uptime"
+	EvtSettings    = "app:settings"
+	EvtUpdate      = "app:update"
+	EvtNotify      = "app:notify"
+	EvtLang        = "app:lang"
+	EvtWifi        = "app:wifi"
+	EvtDial        = "app:dial"
+	EvtDiag        = "app:diag"
+	EvtQuality     = "app:quality"
+	EvtSystemProxy = "app:sysproxy"
 )
 
 // 更新阶段标识：随 app:update 事件下发，前端据此决定弹窗形态与可用操作。
@@ -274,6 +275,9 @@ func (a *App) startup(ctx context.Context) {
 	a.monitor.Start()
 	a.startSysProbe()
 	a.startLangWatcher()
+	// 系统代理变更改为事件驱动：切换代理/VPN 后首页 IP 卡片立即刷新，
+	// 不必等 30 秒缓存过期或 90 秒轮询。
+	platform.StartSystemProxyWatch(func() { a.emit(EvtSystemProxy, true) })
 	if a.settings.Current().AutoReconnect {
 		a.reconnect.Start(a.settings.Current().IntervalSeconds, true)
 	}
