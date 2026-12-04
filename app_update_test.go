@@ -1,11 +1,14 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Lexo0522/one-key-dialer/internal/i18n"
 	"github.com/Lexo0522/one-key-dialer/internal/service"
 	"github.com/Lexo0522/one-key-dialer/internal/storage"
 	"github.com/Lexo0522/one-key-dialer/internal/update"
@@ -238,4 +241,54 @@ func TestUpdateBusyResetInvariant(t *testing.T) {
 	if a.UpdateBusy() {
 		t.Fatal("clearUpdateBusy 后 UpdateBusy() 仍为 true，占用位泄漏")
 	}
+}
+
+// TestUpdateFailureMessage 验证失败提示按「退出码 + MSI 日志根因」分流。
+// 标准用户跑 per-machine MSI 升级时只报 1603，用户无从行动；要能识别
+// UAC 拒绝（1223）与 error 1730（无管理员权限），给出可操作的文案。
+func TestUpdateFailureMessage(t *testing.T) {
+	// CI runner 系统语言可能是英文，文案断言固定用中文，避免随环境漂移。
+	prev := i18n.Lang()
+	i18n.SetLang(i18n.ZH)
+	t.Cleanup(func() { i18n.SetLang(prev) })
+
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "msi-install.log")
+
+	t.Run("UAC 被拒", func(t *testing.T) {
+		msg := updateFailureMessage("1223", logPath)
+		if !strings.Contains(msg, "用户帐户控制") {
+			t.Errorf("UAC 拒绝文案未提示用户帐户控制: %q", msg)
+		}
+	})
+
+	t.Run("1730 无管理员权限", func(t *testing.T) {
+		if err := os.WriteFile(logPath, []byte("产品: PPPoEDialer -- 错误 1730。你必须是 Administrator 才能删除此应用程序。\n"), 0o644); err != nil {
+			t.Fatalf("write log: %v", err)
+		}
+		msg := updateFailureMessage("1603", logPath)
+		if !strings.Contains(msg, "管理员权限") {
+			t.Errorf("1730 文案未提示管理员权限: %q", msg)
+		}
+		t.Cleanup(func() { _ = os.Remove(logPath) })
+	})
+
+	t.Run("有具体错误码但非 1730", func(t *testing.T) {
+		if err := os.WriteFile(logPath, []byte("Error 1708. A setup file could not be found.\n"), 0o644); err != nil {
+			t.Fatalf("write log: %v", err)
+		}
+		msg := updateFailureMessage("1603", logPath)
+		if !strings.Contains(msg, "1708") || !strings.Contains(msg, logPath) {
+			t.Errorf("带错误码文案未含码或日志路径: %q", msg)
+		}
+		t.Cleanup(func() { _ = os.Remove(logPath) })
+	})
+
+	t.Run("无日志回退通用文案", func(t *testing.T) {
+		_ = os.Remove(logPath)
+		msg := updateFailureMessage("1603", logPath)
+		if !strings.Contains(msg, "1603") {
+			t.Errorf("回退文案未含退出码: %q", msg)
+		}
+	})
 }

@@ -281,26 +281,63 @@ func (m *Module) writeMsiApplyScript(msiPath, installDir string, pids []int) (st
 	// 重启由本脚本末尾的 writeRelaunch 负责，两边都启动只会和单实例
 	// 互斥体打架，还会让用户以为更新卡住了。这是调用方与 MSI 之间的
 	// 显式约定——UILevel 在升级路径上拦不住这件事。
+	//
+	// 提权是另一回事，不能靠 /qn 省掉：脚本由 CreateProcess 启动，直接跑
+	// msiexec 继承的是标准用户令牌。per-machine 包的 MajorUpgrade 要先删旧
+	// 版本，标准用户做不到——实测 error 1730 + 退出码 1603。这里让脚本自己
+	// 用 PowerShell Start-Process -Verb RunAs 带开关重跑一次（内部是
+	// ShellExecute "runas"），UAC 对话框在系统安全桌面上弹出，脚本的
+	// CREATE_NO_WINDOW 不影响它。
+	//
+	// 退出码不能靠 -PassThru：UAC 跨令牌（标准用户输入另一管理员凭据）时
+	// Start-Process 拿不到 ExitCode，null 会被当成 0、把失败报成成功。改为
+	// 提权实例自己把 msiexec 的 %errorlevel% 写进 MsiResultName，外层读它。
+	// 提权是新进程、不继承环境变量，因此所有路径都以字面量写进两个分支。
+	logPath := filepath.Join(m.updatesDir, MsiLogName)
+	resultPath := filepath.Join(m.updatesDir, MsiResultName)
+	markerPath := filepath.Join(m.updatesDir, FailureMarkerName)
 	return m.writeApplyScript(func(w *scriptWriter) {
-		wline(w, "echo Installing MSI update...")
+		// 提权分支必须放最前：%~1 命中开关就跳过去，不重复等待进程退出。
+		wline(w, `if "%~1"=="`+ElevatedMsiArg+`" goto msi_install_elevated`)
+		wline(w, "echo Installing MSI update (administrator privileges may be requested)...")
 		writeWaitForAppExit(w, pids)
-		wline(w, `msiexec /i "`+msiPath+`" /qn SILENTUPDATE=1`)
-		wline(w, "if errorlevel 1 if not errorlevel 3010 goto msi_failed")
+		// 清掉上一轮的标记与结果：否则上一轮失败会在这一轮成功时被误报，
+		// 或者残留结果让外层把这次的 UAC 拒绝读成上一次的成功码。
+		wline(w, `if exist "`+markerPath+`" del "`+markerPath+`" >nul 2>nul`)
+		wline(w, `if exist "`+resultPath+`" del "`+resultPath+`" >nul 2>nul`)
+		wline(w, `if exist "`+logPath+`" del "`+logPath+`" >nul 2>nul`)
+		wline(w, `powershell -NoProfile -Command "try { Start-Process -FilePath '%~f0' -ArgumentList '`+ElevatedMsiArg+`' -Verb RunAs -Wait -ErrorAction Stop; exit 0 } catch { exit 1223 }"`)
+		// UAC 被拒 / 提权失败：PowerShell 以 1223 退出
+		wline(w, "if errorlevel 1 if not errorlevel 1224 goto msi_uac_denied")
+		// 提权实例没写结果文件 = 脚本没跑起来，也按提权失败处理
+		wline(w, `if not exist "`+resultPath+`" goto msi_uac_denied`)
+		wline(w, `set "MSI_CODE="`)
+		wline(w, `set /p MSI_CODE=<"`+resultPath+`"`)
+		// echo 重定向可能带尾随空格，set /a 归一化成纯数字再比较
+		wline(w, `set /a MSI_CODE=MSI_CODE+0 >nul 2>nul`)
+		wline(w, `if not "%MSI_CODE%"=="0" if not "%MSI_CODE%"=="3010" goto msi_failed`)
 		wline(w, `if exist "`+filepath.Join(installDir, model.AppName)+`" (`)
 		writeRelaunch(w, installDir)
 		wline(w, ")")
 		wline(w, "exit /b 0")
-		wline(w, ":msi_failed")
-		wline(w, "echo MSI install failed (exit code %errorlevel%). The previous version is unchanged.")
+		wline(w, ":msi_uac_denied")
+		wline(w, "echo Administrator privileges were not granted.")
 		// 失败对用户不可见：脚本跑在隐藏控制台里，pause 等不到输入。把退出码
 		// 写成标记文件，应用下次启动读取后以托盘气泡告知（见 app_update.go
-		// 的 reportLastUpdateFailure）。echo 重定向会带一个前导空格，读取端
-		// 已做 TrimSpace。
-		wline(w, `> "`+filepath.Join(m.updatesDir, FailureMarkerName)+`" echo %errorlevel%`)
+		// 的 reportLastUpdateFailure）。echo 重定向可能带前导空格，读取端
+		// 已做 TrimSpace。1223 特指 UAC 被拒，应用据此给出准确提示。
+		wline(w, `> "`+markerPath+`" echo `+strconv.Itoa(UacDeniedExitCode))
 		writeRelaunch(w, installDir)
-		wline(w, "echo.")
-		wline(w, "pause")
 		wline(w, "exit /b 1")
+		wline(w, ":msi_failed")
+		wline(w, `echo MSI install failed (code %MSI_CODE%). See "`+logPath+`" for details.`)
+		wline(w, `> "`+markerPath+`" echo %MSI_CODE%`)
+		writeRelaunch(w, installDir)
+		wline(w, "exit /b 1")
+		wline(w, ":msi_install_elevated")
+		wline(w, `msiexec /i "`+msiPath+`" /qn /norestart /l*v "`+logPath+`" SILENTUPDATE=1`)
+		wline(w, `> "`+resultPath+`" echo %errorlevel%`)
+		wline(w, "exit /b 0")
 	})
 }
 
