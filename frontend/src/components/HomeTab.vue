@@ -1039,6 +1039,7 @@ async function refreshIpInfo(force = false) {
 // 出口标识：后端回显本次查询实际走的出口（direct / app-proxy / system-proxy），
 // 旧数据回退到 viaProxy。不能把「应用代理开关」当成「系统当前出口」来展示。
 const ipEgress = computed(() => ipInfo.egress || (ipInfo.viaProxy ? 'app-proxy' : 'direct'))
+// 隧道虽然不是 HTTP 代理，但流量确实被接管，徽标按「已接管」展示
 const ipProxied = computed(() => ipEgress.value !== 'direct')
 const ipEgressLabel = computed(() => {
   switch (ipEgress.value) {
@@ -1046,6 +1047,9 @@ const ipEgressLabel = computed(() => {
       return t('home.ip.viaProxy')
     case 'system-proxy':
       return t('home.ip.viaSystem')
+    case 'tunnel':
+      // TUN 模式 / 系统级 VPN：HTTP 层没有代理，但默认路由被虚拟网卡接管
+      return t('home.ip.viaTunnel')
     default:
       return t('home.ip.direct')
   }

@@ -838,7 +838,7 @@ func (a *App) SiteLatencyCheck(urls []string) []SiteLatencyDTO {
 }
 
 // GetIPInfo 查询公网出口 IP 与运营商归属（主源失败自动回退）。
-// 出口逐级回退：应用内代理 → 系统代理（固定代理 / PAC）→ 直连；Egress
+// 出口逐级回退：应用内代理 → 系统代理（固定代理 / PAC / WPAD）→ 隧道 → 直连；Egress
 // 回显本次查询实际走的出口。卡片展示的是「本次查询的出口」，不是系统整体
 // 出口（TUN 类 VPN 不经过代理层，仍显示直连查询但 IP 已随路由变化）。
 func (a *App) GetIPInfo() IPInfoDTO {

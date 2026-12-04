@@ -22,7 +22,7 @@ import (
 // 出口口径分两条，不要混用：
 //   - 测速：应用内代理启用时经该代理（绕过列表生效），否则直连——测的是
 //     本机到站点的真实延迟，不跟随第三方系统代理；
-//   - IP 查询：应用内代理 → 系统代理（固定代理 / PAC）→ 直连，逐级回退。
+//   - IP 查询：应用内代理 → 系统代理（固定代理 / PAC / WPAD）→ 隧道 → 直连。
 //     卡片展示的是「本次查询的出口」，不是系统整体出口。
 //
 // 测速站点列表由前端配置（设置 speedSites，支持自建测试点）并随请求传入。
@@ -147,18 +147,25 @@ const (
 	EgressDirect      = "direct"
 	EgressAppProxy    = "app-proxy"
 	EgressSystemProxy = "system-proxy"
+	// EgressTunnel 没有配置任何代理，但默认路由出口是 TUN/TAP 虚拟网卡
+	// （TUN 模式的代理软件、WireGuard 等）。此时流量确实被中间层接管，
+	// 标成「直连」会让人误以为查询没有经过代理。
+	EgressTunnel = "tunnel"
 )
 
-// systemProxyForURL 读取 Windows 系统代理（固定代理 / PAC）对该 URL 的决策；
+// systemProxyForURL 读取 Windows 系统代理（固定代理 / PAC / WPAD）对该 URL 的决策；
 // 测试可替换。返回 nil 表示直连。
 var systemProxyForURL = platform.SystemProxyForURL
+
+// routeInterfaceKind 判断出口接口类别（物理 / PPP / 隧道）；测试可替换。
+var routeInterfaceKind = platform.RouteInterfaceKind
 
 // ipQueryURL IP 查询主源。必须是 HTTPS：查询本身会暴露「谁在查出口 IP」，
 // 且明文响应可被中间人改写（ip-api.com 免费版只提供 HTTP，已弃用）。
 // PAC 是按 URL 决策的，解析出口时用它的地址。
 const ipQueryURL = "https://ipwho.is/?lang=zh-CN&fields=success,message,ip,country,region,city,timezone,connection"
 
-// ipQueryClient 选择 IP 查询的出口，优先级：应用内代理 → 系统代理 → 直连。
+// ipQueryClient 选择 IP 查询的出口，优先级：应用内代理 → 系统代理 → 隧道 → 直连。
 // 只有 IP 查询跟随系统代理；测速仍按应用内代理或直连，保持「本机到站点
 // 的真实延迟」口径。返回的 client 与 egress 必须成对使用。
 // 代理不可用时不回退直连：与浏览器表现一致，也避免显示未经代理的出口。
@@ -169,7 +176,22 @@ func ipQueryClient(pc model.ProxyConfig) (*http.Client, string) {
 	if u := systemProxyForURL(ipQueryURL); u != nil {
 		return clientViaProxy(u), EgressSystemProxy
 	}
+	// 没有代理但出口是隧道：TUN 模式（或系统级 VPN）在 HTTP 层看不到，
+	// 只能从默认路由的接口类别判断。
+	if host := hostOf(ipQueryURL); host != "" &&
+		routeInterfaceKind(host) == platform.EgressIfaceTunnel {
+		return webcheckClient, EgressTunnel
+	}
 	return webcheckClient, EgressDirect
+}
+
+// hostOf 取 URL 的主机名；解析失败返回空串。
+func hostOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 // clientViaProxy 固定代理客户端：超时与直连同口径，单次查询最多 6 秒。

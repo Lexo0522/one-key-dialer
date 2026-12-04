@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Lexo0522/one-key-dialer/internal/model"
+	"github.com/Lexo0522/one-key-dialer/internal/platform"
 )
 
 // TestSplitOrg 解析 ipinfo 的 org 字段："AS4134 Chinanet" → as + isp。
@@ -45,6 +46,10 @@ func TestSplitOrg(t *testing.T) {
 func TestIPQueryClient(t *testing.T) {
 	orig := systemProxyForURL
 	defer func() { systemProxyForURL = orig }()
+	// 桩掉接口类别判定：默认实现要解析域名并读路由表，测试里不该依赖网络
+	origKind := routeInterfaceKind
+	defer func() { routeInterfaceKind = origKind }()
+	routeInterfaceKind = func(string) string { return platform.EgressIfacePhysical }
 
 	appProxy := model.ProxyConfig{Enabled: true, Type: "http", Host: "127.0.0.1", Port: "7890"}
 	noProxy := model.ProxyConfig{}
@@ -86,6 +91,24 @@ func TestIPQueryClient(t *testing.T) {
 	}
 	if tr.Proxy != nil {
 		t.Fatal("直连时 Proxy 必须为 nil")
+	}
+
+	// 4) 默认路由出口是隧道（TUN 模式）→ 标成 tunnel 而不是 direct。
+	//    此时 HTTP 层看不到任何代理，只能靠接口类别判断。
+	routeInterfaceKind = func(string) string { return platform.EgressIfaceTunnel }
+	client, egress = ipQueryClient(noProxy)
+	if egress != EgressTunnel {
+		t.Fatalf("隧道出口时 egress = %q, want %q", egress, EgressTunnel)
+	}
+	// 隧道场景 HTTP 层没有代理：仍用直连客户端，只改出口标识
+	if tr, ok := client.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+		t.Fatal("隧道出口不应设置 HTTP 代理")
+	}
+
+	// 5) PPPoE 拨号链路不算隧道：那是本应用自己拨的号
+	routeInterfaceKind = func(string) string { return platform.EgressIfacePPP }
+	if _, egress = ipQueryClient(noProxy); egress != EgressDirect {
+		t.Fatalf("PPP 出口时 egress = %q, want %q", egress, EgressDirect)
 	}
 }
 

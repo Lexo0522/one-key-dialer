@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"unsafe"
 )
 
 // TestProxyURLForScheme 代理串解析：Windows 的 ProxyServer 可能是单一
@@ -114,5 +115,40 @@ func TestResolvePACWithLocalScript(t *testing.T) {
 func TestReadIEProxyConfigDoesNotCrash(t *testing.T) {
 	if _, ok := readIEProxyConfig(); !ok {
 		t.Log("当前用户无 IE 代理配置，返回 false 属正常")
+	}
+}
+
+// WINHTTP_AUTOPROXY_OPTIONS 的尺寸与关键偏移必须与 SDK 一致。
+// 结构体少写尾部字段时编译不会报错，但 WinHTTP 会读到栈上的相邻字节，
+// 表现为「fAutoLogonIfChallenged 随机为真」这类难以复现的问题。
+func TestAutoProxyOptionsLayout(t *testing.T) {
+	var opts winHTTPAutoProxyOptions
+	if got := unsafe.Sizeof(opts); got != 32 {
+		t.Fatalf("sizeof = %d, want 32", got)
+	}
+	checks := []struct {
+		name string
+		got  uintptr
+		want uintptr
+	}{
+		{"Flags", unsafe.Offsetof(opts.Flags), 0},
+		{"AutoDetectFlags", unsafe.Offsetof(opts.AutoDetectFlags), 4},
+		{"AutoConfigURL", unsafe.Offsetof(opts.AutoConfigURL), 8},
+		{"Reserved", unsafe.Offsetof(opts.Reserved), 16},
+		{"Reserved2", unsafe.Offsetof(opts.Reserved2), 24},
+	}
+	for _, c := range checks {
+		if c.got != c.want {
+			t.Errorf("%s offset = %d, want %d", c.name, c.got, c.want)
+		}
+	}
+}
+
+// 系统没勾「自动检测设置」时不得触发 WPAD：它会发 DHCP 查询与 DNS 解析，
+// 无条件跑会让每次 IP 查询都凭空多等几秒。
+func TestProxyForURLSkipsWPADWhenDisabled(t *testing.T) {
+	cfg := ieProxyConfig{autoDetect: false}
+	if got := cfg.proxyForURL("https://ipwho.is/"); got != nil {
+		t.Fatalf("WPAD must not run when auto-detect is off, got %v", got)
 	}
 }
