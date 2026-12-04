@@ -64,8 +64,10 @@ type mibIfRow struct {
 const mibIfRowSize = unsafe.Sizeof(mibIfRow{})
 
 const (
-	ifTypeEthernet = 6 // IF_TYPE_ETHERNET_CSMACD
-	ifOperOperat   = 1 // IF_OPER_STATUS_OPERATIONAL
+	ifTypeEthernet = 6  // IF_TYPE_ETHERNET_CSMACD
+	ifTypePpp      = 23 // IF_TYPE_PPP
+	ifTypeLoopback = 24 // IF_TYPE_SOFTWARE_LOOPBACK
+	ifOperOperat   = 1  // IF_OPER_STATUS_OPERATIONAL
 )
 
 // getIfTableBytes 调用 GetIfTable 返回原始缓冲与接口行数;失败 ok=false。
@@ -86,23 +88,79 @@ func getIfTableBytes() ([]byte, int, bool) {
 	return buf, num, true
 }
 
+// ifRowSample 去重聚合的输入行：一张接口一行。
+type ifRowSample struct {
+	Key  string // 物理地址；无地址的接口退回接口名
+	Recv int64
+	Sent int64
+}
+
+// aggregateUniqueInterfaces 按 Key 去重后求和。
+//
+// 同一张物理网卡会以多个 NDIS 过滤层接口出现（QoS 数据包计划程序、WFP
+// Native MAC / 802.3、Npcap 等），每行计数值完全相同。直接全表求和等于把
+// 同一份流量重复累加——实测一次 1.91MB 的下载让全表增量达到 12.07MB（约
+// 6.3 倍），速率与累计同时被放大。所以按物理地址分组，组内取最大值：
+// 镜像行数值相同，取最大即去重；用最大值而非任取一行，是为兼容各层更新
+// 不同步导致的瞬时差异。
+func aggregateUniqueInterfaces(rows []ifRowSample) (recv, sent int64) {
+	type acc struct{ recv, sent int64 }
+	seen := make(map[string]acc, len(rows))
+	for _, r := range rows {
+		cur, ok := seen[r.Key]
+		if !ok {
+			seen[r.Key] = acc{recv: r.Recv, sent: r.Sent}
+			continue
+		}
+		if r.Recv > cur.recv {
+			cur.recv = r.Recv
+		}
+		if r.Sent > cur.sent {
+			cur.sent = r.Sent
+		}
+		seen[r.Key] = cur
+	}
+	for _, v := range seen {
+		recv += v.recv
+		sent += v.sent
+	}
+	return recv, sent
+}
+
+// interfaceKey 生成去重键：优先物理地址，无地址时退回接口名。
+func interfaceKey(row *mibIfRow) string {
+	if n := int(row.PhysAddrLen); n > 0 && n <= len(row.PhysAddr) {
+		return "mac:" + string(row.PhysAddr[:n])
+	}
+	return "name:" + utf16Nul(row.Name[:])
+}
+
 // HostTrafficCounters 返回主机聚合流量计数器 [receivedBytes, sentBytes]。
-// 计数器为 32 位(与 netstat -e 相同),约 4GiB 回绕一次,由上层增量逻辑兜底。
-// 失败返回 ok=false。
+// 计数器为 32 位(与 netstat -e 同源),约 4GiB 回绕一次,由上层增量逻辑兜底。
+// 口径：按物理地址去重后求和。环回与 PPP 接口不计入——PPP 承载在物理网卡上，
+// 两边都算会让拨号流量翻倍，而拨号连接的权威口径由 DialTrafficCounters 提供。
 func HostTrafficCounters() (recv, sent int64, ok bool) {
 	buf, num, ok := getIfTableBytes()
 	if !ok {
 		return 0, 0, false
 	}
+	rows := make([]ifRowSample, 0, num)
 	for i := 0; i < num; i++ {
 		off := 4 + i*int(mibIfRowSize)
 		if off+int(mibIfRowSize) > len(buf) {
 			break
 		}
 		row := (*mibIfRow)(unsafe.Pointer(&buf[off]))
-		recv += int64(row.InOctets)
-		sent += int64(row.OutOctets)
+		if row.Type == ifTypePpp || row.Type == ifTypeLoopback {
+			continue
+		}
+		rows = append(rows, ifRowSample{
+			Key:  interfaceKey(row),
+			Recv: int64(row.InOctets),
+			Sent: int64(row.OutOctets),
+		})
 	}
+	recv, sent = aggregateUniqueInterfaces(rows)
 	return recv, sent, true
 }
 

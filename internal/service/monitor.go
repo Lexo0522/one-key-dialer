@@ -15,8 +15,9 @@ type SpeedSample struct {
 
 // NetworkMonitorService 流量 / 在线时长 / 托盘提示的周期采样。
 type NetworkMonitorService struct {
-	isOnline         func() bool
-	trafficSupplier  func() (int64, int64)
+	isOnline func() bool
+	// trafficSupplier 返回自上次调用以来的收发字节增量；ok=false 表示读取失败。
+	trafficSupplier  func() (down, up int64, ok bool)
 	connectTime      func() int64
 	onSpeedSample    func(SpeedSample)
 	onSpeedUnavail   func()
@@ -28,7 +29,7 @@ type NetworkMonitorService struct {
 }
 
 // NewNetworkMonitorService 构造网络监控服务。
-func NewNetworkMonitorService(isOnline func() bool, trafficSupplier func() (int64, int64),
+func NewNetworkMonitorService(isOnline func() bool, trafficSupplier func() (int64, int64, bool),
 	connectTime func() int64, onSpeedSample func(SpeedSample), onSpeedUnavail func(),
 	onTooltipRefresh func(), onUptimeTick func(int64)) *NetworkMonitorService {
 	return &NetworkMonitorService{
@@ -57,12 +58,11 @@ func (m *NetworkMonitorService) Start() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		var (
-			lastReceived, lastSent int64
-			lastSampleTick         int64
-			firstSample            = true
-			lastOnline             = false
-			failCount              int
-			tick                   int64
+			lastSampleTick int64
+			firstSample    = true
+			lastOnline     = false
+			failCount      int
+			tick           int64
 		)
 		for {
 			select {
@@ -85,16 +85,16 @@ func (m *NetworkMonitorService) Start() {
 				}
 				lastOnline = online
 
-				// 离线时降低采样频率，减少 netstat 与前端刷新开销
+				// 离线时降低采样频率，减少计数器读取与前端刷新开销
 				interval := int64(3)
 				if !online {
 					interval = 30
 				}
 				if tick%interval == 0 {
-					recv, sent := m.trafficSupplier()
-					if recv > 0 || sent > 0 {
-						if firstSample || recv < lastReceived || sent < lastSent {
-							lastReceived, lastSent = recv, sent
+					// 供应商返回的是「自上次调用以来的增量」，速率只需除以间隔
+					dl, ul, ok := m.trafficSupplier()
+					if ok {
+						if firstSample {
 							lastSampleTick = tick
 							firstSample = false
 						} else {
@@ -102,8 +102,6 @@ func (m *NetworkMonitorService) Start() {
 							if elapsed < 1 {
 								elapsed = 1
 							}
-							dl := recv - lastReceived
-							ul := sent - lastSent
 							if m.onSpeedSample != nil {
 								m.onSpeedSample(SpeedSample{
 									DownBytesPerSec: dl / elapsed,
@@ -112,7 +110,6 @@ func (m *NetworkMonitorService) Start() {
 									UpDelta:         ul,
 								})
 							}
-							lastReceived, lastSent = recv, sent
 							lastSampleTick = tick
 						}
 						failCount = 0

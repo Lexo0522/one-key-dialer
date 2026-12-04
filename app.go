@@ -172,7 +172,7 @@ func (a *App) startup(ctx context.Context) {
 	a.proxyStore = storage.NewProxyStore(filepath.Join(a.dataDir, "proxy.json"), storage.DpapiSecretProtector{})
 
 	a.autoStart = service.NewStartupService(a.logSvc)
-	a.sampler = service.NewTrafficSampler(warn)
+	a.sampler = service.NewTrafficSampler(warn, model.ConnectionName, func() bool { return a.effectiveOnline() })
 
 	a.ras = platform.NewRasModule(model.ConnectionName, platform.PhonebookFile())
 	a.lifecycle = &service.DialLifecycle{}
@@ -204,7 +204,7 @@ func (a *App) startup(ctx context.Context) {
 
 	a.monitor = service.NewNetworkMonitorService(
 		func() bool { return a.effectiveOnline() },
-		func() (int64, int64) { return a.sampler.Sample() },
+		func() (int64, int64, bool) { return a.sampler.Sample() },
 		func() int64 { return a.effectiveConnectTimeMs() },
 		func(s service.SpeedSample) {
 			a.mu.Lock()

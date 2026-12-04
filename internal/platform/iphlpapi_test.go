@@ -1,10 +1,7 @@
 package platform
 
 import (
-	"os/exec"
 	"runtime"
-	"strconv"
-	"strings"
 	"testing"
 	"unsafe"
 )
@@ -42,74 +39,44 @@ func TestHostTrafficCounters(t *testing.T) {
 	t.Logf("recv=%d sent=%d", recv, sent)
 }
 
-// 端到端对照:HostTrafficCounters 与 netstat -e 同源于 GetIfTable,
-// 字节聚合理应一致。曾因字段错排导致 sent 恒为 0,这里防回归。
-// 两次采样间隔数毫秒,允许少量漂移。
-func TestHostTrafficCountersMatchesNetstat(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("windows only")
+// 端到端对照:HostTrafficCounters 必须按物理地址去重。
+//
+// 曾经的实现直接全表求和，而同一张网卡会以 5 个 NDIS 过滤层接口出现
+// （QoS / WFP Native MAC / WFP 802.3 / Npcap / 裸接口），各层计数值完全
+// 相同，于是同一份流量被累加 5 次：实测一次 1.91MB 的下载让计数器增量
+// 达到 12.07MB（约 6.3 倍），速率与「本次连接累计」同时被放大。
+// 这里锁定聚合语义：镜像行只算一次，不同网卡相加。
+func TestAggregateUniqueInterfaces(t *testing.T) {
+	rows := []ifRowSample{
+		// 同一张网卡的五层镜像，数值相同
+		{Key: "mac:AA", Recv: 1000, Sent: 2000},
+		{Key: "mac:AA", Recv: 1000, Sent: 2000},
+		{Key: "mac:AA", Recv: 1000, Sent: 2000},
+		{Key: "mac:AA", Recv: 1000, Sent: 2000},
+		{Key: "mac:AA", Recv: 1000, Sent: 2000},
+		// 另一张网卡
+		{Key: "mac:BB", Recv: 500, Sent: 700},
+		// 无物理地址的虚拟接口按名称区分
+		{Key: "name:vEthernet", Recv: 30, Sent: 40},
 	}
-	if testing.Short() {
-		t.Skip("short mode")
+	recv, sent := aggregateUniqueInterfaces(rows)
+	if recv != 1530 || sent != 2740 {
+		t.Fatalf("aggregate = (%d,%d), want (1530,2740)", recv, sent)
 	}
-	out, err := exec.Command("netstat", "-e").Output()
-	if err != nil {
-		t.Fatalf("netstat -e failed: %v", err)
-	}
-	nsRecv, nsSent, ok := parseNetstatBytes(string(out))
-	if !ok {
-		t.Fatalf("cannot parse netstat output:\n%s", out)
-	}
-	recv, sent, ok := HostTrafficCounters()
-	if !ok {
-		t.Fatal("HostTrafficCounters failed")
-	}
-	t.Logf("netstat recv=%d sent=%d | api recv=%d sent=%d", nsRecv, nsSent, recv, sent)
-	// 容忍两类偏差:采样间隙内的正常流量漂移(取 2% 与 4MiB 中的较大者),
-	// 以及 32 位计数器的 4GiB 回绕——netstat 按 32 位回绕显示,本实现
-	// 用 int64 累加得到真实总量,比对前需按回绕归一。
-	tol := func(v int64) int64 {
-		slack := v / 50
-		if slack < 4<<20 {
-			slack = 4 << 20
-		}
-		return slack
-	}
-	const wrap = int64(1) << 32
-	norm := func(d int64) int64 {
-		d %= wrap
-		if d > wrap/2 {
-			d -= wrap
-		}
-		if d < -wrap/2 {
-			d += wrap
-		}
-		return d
-	}
-	if d := norm(recv - nsRecv); d < -tol(nsRecv) || d > tol(nsRecv) {
-		t.Errorf("recv mismatch: api=%d netstat=%d", recv, nsRecv)
-	}
-	if d := norm(sent - nsSent); d < -tol(nsSent) || d > tol(nsSent) {
-		t.Errorf("sent mismatch: api=%d netstat=%d", sent, nsSent)
-	}
-}
 
-// parseNetstatBytes 从 netstat -e 输出取首个含两个整数的行(即 Bytes 行,
-// 标签随系统语言变化,不能按关键词匹配)。
-func parseNetstatBytes(out string) (recv, sent int64, ok bool) {
-	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Fields(line)
-		nums := make([]int64, 0, 2)
-		for _, f := range fields {
-			if v, err := strconv.ParseInt(f, 10, 64); err == nil {
-				nums = append(nums, v)
-			}
-		}
-		if len(nums) == 2 {
-			return nums[0], nums[1], true
-		}
+	// 各层更新不同步时取组内最大值，不能把差值也加进去
+	rows = []ifRowSample{
+		{Key: "mac:AA", Recv: 1000, Sent: 2000},
+		{Key: "mac:AA", Recv: 1300, Sent: 2000},
 	}
-	return 0, 0, false
+	recv, sent = aggregateUniqueInterfaces(rows)
+	if recv != 1300 || sent != 2000 {
+		t.Fatalf("aggregate = (%d,%d), want (1300,2000)", recv, sent)
+	}
+
+	if recv, sent = aggregateUniqueInterfaces(nil); recv != 0 || sent != 0 {
+		t.Fatalf("empty input = (%d,%d), want (0,0)", recv, sent)
+	}
 }
 
 // 回环地址必须可达(不依赖外部网络)。
