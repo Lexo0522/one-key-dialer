@@ -186,12 +186,16 @@ func resolvePAC(pacURL, rawURL string) string {
 	if session == 0 {
 		return ""
 	}
-	defer syscall.SyscallN(procWinHttpCloseHandle.Addr(), session)
+	defer func() { _, _, _ = syscall.SyscallN(procWinHttpCloseHandle.Addr(), session) }()
 
-	// 收紧超时：PAC 下载失败时必须快速回退直连，不能拖垮 IP 查询
-	syscall.SyscallN(procWinHttpSetTimeouts.Addr(), session,
+	// 收紧超时：PAC 下载失败时必须快速回退直连，不能拖垮 IP 查询。
+	// 连超时都设不上就别跑 PAC 了——WinHTTP 默认解析超时是 60 秒，
+	// 遇到黑洞 PAC 服务器会把 IP 查询直接拖到管道超时。
+	if ok, _, _ := syscall.SyscallN(procWinHttpSetTimeouts.Addr(), session,
 		winHTTPResolveTimeoutMs, winHTTPConnectTimeoutMs,
-		winHTTPResolveTimeoutMs, winHTTPReceiveTimeoutMs)
+		winHTTPResolveTimeoutMs, winHTTPReceiveTimeoutMs); ok == 0 {
+		return ""
+	}
 
 	target, err := windows.UTF16PtrFromString(rawURL)
 	if err != nil {
@@ -331,10 +335,11 @@ func utf16PtrToString(p *uint16) string {
 
 // freeWinHTTPStrings 释放 WinHTTP 用 GlobalFree 分配的字符串。
 // 这些指针由系统分配，必须逐个释放，否则每次查询都会泄漏一小块内存。
+// 返回值仅在释放失败时非零，清理路径上无从处理，忽略。
 func freeWinHTTPStrings(ptrs ...*uint16) {
 	for _, p := range ptrs {
 		if p != nil {
-			syscall.SyscallN(procGlobalFree.Addr(), uintptr(unsafe.Pointer(p)))
+			_, _, _ = syscall.SyscallN(procGlobalFree.Addr(), uintptr(unsafe.Pointer(p)))
 		}
 	}
 }
