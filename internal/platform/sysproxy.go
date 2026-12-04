@@ -26,14 +26,18 @@ import (
 //     而显式固定代理与 PAC 已覆盖绝大多数客户端（Clash / v2rayN 等）。
 
 const (
-	winHTTPAccessTypeNoProxy  = 1
-	winHTTPAutoProxyConfigURL = 0x00000002
-	sysProxyCacheTTL          = 30 * time.Second
-	sysProxyCacheMaxEntries   = 8
-	winHTTPResolveTimeoutMs   = 1500
-	winHTTPConnectTimeoutMs   = 1500
-	winHTTPReceiveTimeoutMs   = 2000
-	sysProxyAgent             = "one-key-dialer/1.0"
+	winHTTPAccessTypeNoProxy   = 1
+	winHTTPAutoProxyAutoDetect = 0x00000001
+	winHTTPAutoProxyConfigURL  = 0x00000002
+	// WPAD 发现方式：DHCP（先，快）与 DNS（后，兜底）
+	winHTTPAutoDetectDHCP   = 0x00000001
+	winHTTPAutoDetectDNSA   = 0x00000002
+	sysProxyCacheTTL        = 30 * time.Second
+	sysProxyCacheMaxEntries = 8
+	winHTTPResolveTimeoutMs = 1500
+	winHTTPConnectTimeoutMs = 1500
+	winHTTPReceiveTimeoutMs = 2000
+	sysProxyAgent           = "one-key-dialer/1.0"
 )
 
 var (
@@ -55,8 +59,10 @@ type winHTTPCurrentUserIEProxyConfig struct {
 	ProxyBypass   *uint16
 }
 
-// winHTTPAutoProxyOptions 对应 WINHTTP_AUTOPROXY_OPTIONS。
-// dwReserved 是 DWORD，x64 下按 8 字节对齐补齐；这里用 uintptr 承载零值。
+// winHTTPAutoProxyOptions 对应 WINHTTP_AUTOPROXY_OPTIONS（x64 共 32 字节）：
+// dwFlags@0、dwAutoDetectFlags@4、lpszAutoConfigUrl@8、lpvReserved@16、
+// dwReserved@24、fAutoLogonIfChallenged@28。后两项合起来用 uintptr 占位保零，
+// 长度正好对齐 32——少写一个字段会让 WinHTTP 读到栈上的相邻字节。
 type winHTTPAutoProxyOptions struct {
 	Flags           uint32
 	AutoDetectFlags uint32
@@ -216,6 +222,14 @@ func (c ieProxyConfig) proxyForURL(rawURL string) *url.URL {
 			return proxyURLForScheme(spec, scheme)
 		}
 	}
+	// WPAD：系统勾选了「自动检测设置」但没有显式 PAC 时，由 WinHTTP 通过
+	// DHCP/DNS 自行发现 wpad.dat。只有在这个开关打开时才尝试——它要发
+	// DHCP 查询与 DNS 解析，不能无条件跑。
+	if c.autoDetect {
+		if spec := resolveAutoDetect(rawURL); spec != "" {
+			return proxyURLForScheme(spec, scheme)
+		}
+	}
 	return nil
 }
 
@@ -243,23 +257,56 @@ func resolvePAC(pacURL, rawURL string) string {
 		return ""
 	}
 
-	target, err := windows.UTF16PtrFromString(rawURL)
-	if err != nil {
-		return ""
-	}
 	pac, err := windows.UTF16PtrFromString(pacURL)
 	if err != nil {
 		return ""
 	}
 	opts := winHTTPAutoProxyOptions{Flags: winHTTPAutoProxyConfigURL, AutoConfigURL: pac}
+	return queryProxyForURL(session, rawURL, &opts)
+}
+
+// resolveAutoDetect 用 WPAD（DHCP + DNS）自动发现代理。
+// 系统没开「自动检测设置」时不会被调用；发现失败返回空串（直连）。
+func resolveAutoDetect(rawURL string) string {
+	agent, err := windows.UTF16PtrFromString(sysProxyAgent)
+	if err != nil {
+		return ""
+	}
+	session, _, _ := syscall.SyscallN(procWinHttpOpen.Addr(),
+		uintptr(unsafe.Pointer(agent)),
+		winHTTPAccessTypeNoProxy, 0, 0, 0)
+	runtime.KeepAlive(agent)
+	if session == 0 {
+		return ""
+	}
+	defer func() { _, _, _ = syscall.SyscallN(procWinHttpCloseHandle.Addr(), session) }()
+
+	if ok, _, _ := syscall.SyscallN(procWinHttpSetTimeouts.Addr(), session,
+		winHTTPResolveTimeoutMs, winHTTPConnectTimeoutMs,
+		winHTTPResolveTimeoutMs, winHTTPReceiveTimeoutMs); ok == 0 {
+		return ""
+	}
+	opts := winHTTPAutoProxyOptions{
+		Flags:           winHTTPAutoProxyAutoDetect,
+		AutoDetectFlags: winHTTPAutoDetectDHCP | winHTTPAutoDetectDNSA,
+	}
+	return queryProxyForURL(session, rawURL, &opts)
+}
+
+// queryProxyForURL 在已建好的 WinHTTP 会话上求某个 URL 的代理串。
+// 返回空串表示直连或求值失败；调用方负责会话与超时设置。
+func queryProxyForURL(session uintptr, rawURL string, opts *winHTTPAutoProxyOptions) string {
+	target, err := windows.UTF16PtrFromString(rawURL)
+	if err != nil {
+		return ""
+	}
 	var info winHTTPProxyInfo
 	r1, _, _ := syscall.SyscallN(procWinHttpGetProxyForUrl.Addr(), session,
 		uintptr(unsafe.Pointer(target)),
-		uintptr(unsafe.Pointer(&opts)),
+		uintptr(unsafe.Pointer(opts)),
 		uintptr(unsafe.Pointer(&info)))
 	runtime.KeepAlive(target)
-	runtime.KeepAlive(pac)
-	runtime.KeepAlive(&opts)
+	runtime.KeepAlive(opts)
 	runtime.KeepAlive(&info)
 	if r1 == 0 {
 		return ""

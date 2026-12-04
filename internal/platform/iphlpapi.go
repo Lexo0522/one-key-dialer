@@ -457,6 +457,72 @@ func icmpEcho(host string, payloadSize, timeoutMs int, df bool) (rttMs int, ok b
 	return int(binary.LittleEndian.Uint32(reply[8:12])), true
 }
 
+// 默认路由出口的接口类别。出口标识据此区分「直连物理网络」「自己拨的 PPPoE
+// 链路」与「被 TUN 接管的虚拟网卡」。
+const (
+	EgressIfacePhysical = "physical"
+	EgressIfacePPP      = "ppp"
+	EgressIfaceLoopback = "loopback"
+	EgressIfaceTunnel   = "tunnel"
+	EgressIfaceUnknown  = "unknown"
+)
+
+// classifyInterface 由「是否硬件接口」与 NET_LUID 里的接口类型判定类别。
+//
+// 判定顺序有讲究：PPPoE 拨号链路同样是「非硬件接口」，必须先按类型 23
+// 认出来，否则自己拨的号会被误标成隧道。
+func classifyInterface(hardware bool, luidType uint16) string {
+	switch luidType {
+	case ifTypePpp:
+		return EgressIfacePPP
+	case ifTypeLoopback:
+		return EgressIfaceLoopback
+	}
+	if hardware {
+		return EgressIfacePhysical
+	}
+	// 非硬件、非 PPP：TUN/TAP（wintun、tap-windows 等）与虚拟交换机都落在这里。
+	// 默认路由走虚拟网卡时，流量确实被中间层接管，标成隧道比标「直连」更准确。
+	return EgressIfaceTunnel
+}
+
+// RouteInterfaceKind 返回访问 dst 所经接口的类别；查询失败返回 unknown。
+// dst 支持域名（限时解析）。
+func RouteInterfaceKind(dst string) string {
+	ip, ok := resolveIPv4(dst)
+	if !ok {
+		return EgressIfaceUnknown
+	}
+	var best uint32
+	addr := binary.LittleEndian.Uint32(ip[:])
+	if r1, _, _ := procGetBestInterface.Call(uintptr(addr),
+		uintptr(unsafe.Pointer(&best))); r1 != 0 || best == 0 {
+		return EgressIfaceUnknown
+	}
+	kind := EgressIfaceUnknown
+	if procGetIfTable2.Find() != nil {
+		return kind
+	}
+	var tbl unsafe.Pointer
+	if r1, _, _ := procGetIfTable2.Call(uintptr(unsafe.Pointer(&tbl))); r1 != 0 || tbl == nil {
+		return kind
+	}
+	defer func() { _, _, _ = procFreeMibTable.Call(uintptr(tbl)) }()
+	num := int(binary.LittleEndian.Uint32(unsafe.Slice((*byte)(tbl), 8)))
+	if num <= 0 || num > 4096 {
+		return kind
+	}
+	for i := 0; i < num; i++ {
+		row := (*mibIfRow2)(unsafe.Add(tbl, uintptr(8+i*int(mibIfRow2Size))))
+		if row.InterfaceIndex != best {
+			continue
+		}
+		hardware := row.Flags&flagHardwareInterface != 0
+		return classifyInterface(hardware, uint16(row.InterfaceLuid>>48))
+	}
+	return kind
+}
+
 // InterfaceMtuFor 返回访问 dst 所走接口的 MTU。
 // 用于 MTU 黑洞判定：本地接口 MTU 大于路径 MTU 时，「小包通、大包挂」，
 // 表现为能 ping 通但网页打不开、下载卡死。

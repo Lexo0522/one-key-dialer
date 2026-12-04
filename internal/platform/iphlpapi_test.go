@@ -88,3 +88,39 @@ func TestIcmpReachableLoopback(t *testing.T) {
 		t.Fatal("127.0.0.1 should be reachable")
 	}
 }
+
+// 出口接口分类：PPPoE 拨号链路也是「非硬件接口」，必须先按类型认出，
+// 否则自己拨的号会被误标成隧道；物理网卡即使类型是 Wi-Fi 也算物理。
+func TestClassifyInterface(t *testing.T) {
+	tests := []struct {
+		name     string
+		hardware bool
+		luidType uint16
+		want     string
+	}{
+		{"PPPoE 拨号链路", false, ifTypePpp, EgressIfacePPP},
+		{"环回", false, ifTypeLoopback, EgressIfaceLoopback},
+		{"物理以太网", true, ifTypeEthernet, EgressIfacePhysical},
+		{"物理无线", true, 71, EgressIfacePhysical},
+		{"wintun / tap 等虚拟网卡", false, ifTypeEthernet, EgressIfaceTunnel},
+		{"虚拟交换机 VNIC", false, 0, EgressIfaceTunnel},
+	}
+	for _, tc := range tests {
+		if got := classifyInterface(tc.hardware, tc.luidType); got != tc.want {
+			t.Errorf("%s: classifyInterface(%v, %d) = %q, want %q",
+				tc.name, tc.hardware, tc.luidType, got, tc.want)
+		}
+	}
+}
+
+// 本机默认路由出口必须能判定出具体类别（不能是 unknown）。
+func TestRouteInterfaceKind(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows only")
+	}
+	kind := RouteInterfaceKind("223.5.5.5")
+	t.Logf("default route interface kind = %q", kind)
+	if kind == EgressIfaceUnknown {
+		t.Fatal("RouteInterfaceKind should classify the default route interface")
+	}
+}

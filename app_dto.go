@@ -150,7 +150,8 @@ type SiteLatencyDTO struct {
 }
 
 // IPInfoDTO 公网出口 IP 与归属信息。
-// 出口口径（逐级回退）：应用内代理 → 系统代理（固定代理 / PAC）→ 直连；
+// 出口口径（逐级回退）：应用内代理 → 系统代理（固定代理 / PAC / WPAD）→
+// 隧道（TUN 模式 VPN）→ 直连；
 // 测速不跟随系统代理。Egress 回显本次查询实际走的出口，界面据此标识，
 // 不能把「应用代理开关」当成「系统当前出口」。
 type IPInfoDTO struct {
