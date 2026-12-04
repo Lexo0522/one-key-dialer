@@ -41,6 +41,17 @@ type AppState struct {
 	// 持有并在首帧回灌，否则每次打开窗口统计都会从零开始，与托盘
 	// tooltip 的累计值互相矛盾。
 	Traffic TrafficDTO `json:"traffic"`
+	// Quality 链路质量窗口统计：时延 / 抖动 / 丢包，由监控循环周期采样。
+	// 与流量一样归属代理进程，UI 重开时首帧回灌，避免空白一分钟后才有值。
+	Quality QualityDTO `json:"quality"`
+}
+
+// QualityDTO 链路质量快照。
+type QualityDTO struct {
+	LatencyMs int64  `json:"latencyMs"` // 窗口内平均往返时延
+	JitterMs  int64  `json:"jitterMs"`  // 相邻样本时延差的平均值
+	LossPct   int64  `json:"lossPct"`   // 窗口内丢包占比（0-100）
+	Source    string `json:"source"`    // 时延口径：icmp / icmp-peer / http
 }
 
 // TrafficSampleDTO 一次速率采样点（速率为 B/s，不是累计字节）。

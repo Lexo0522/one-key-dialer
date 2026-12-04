@@ -30,6 +30,10 @@
             <i class="fas fa-pause"></i>{{ t('home.chart.paused') }}
           </span>
           <span v-else-if="!displayData.length" class="hint-chip">{{ t('home.chart.empty') }}</span>
+          <!-- 链路质量：近 1 分钟窗口的时延/抖动/丢包 -->
+          <span v-if="qualityChip" class="hint-chip quality" :class="qualityTone" :title="t('home.quality.tip')">
+            <i class="fas fa-heartbeat"></i>{{ qualityChip }}
+          </span>
         </div>
       </div>
 
@@ -200,7 +204,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { state, doDial, doDisconnect, formatSpeed, formatBytes, formatDuration, showToast, patchSettings } from '../store'
-import { api } from '../bridge'
+import { api, on, EV } from '../bridge'
 import { t, tf } from '../i18n'
 import iconBilibili from '../assets/sites/bilibili.svg'
 import iconBaidu from '../assets/sites/baidu.svg'
@@ -760,6 +764,8 @@ onMounted(() => {
   startIpPoll()
   document.addEventListener('visibilitychange', onIpVisible)
   window.addEventListener('focus', onIpFocus)
+  // 系统代理被外部切换（代理软件/VPN）时后端会推事件：立即刷新，不等轮询
+  offSysProxy = on(EV.systemProxy, () => refreshIpInfo(true))
 })
 onBeforeUnmount(() => {
   if (resizeObs) resizeObs.disconnect()
@@ -770,6 +776,7 @@ onBeforeUnmount(() => {
   if (proxyRefreshTimer) clearTimeout(proxyRefreshTimer)
   document.removeEventListener('visibilitychange', onIpVisible)
   window.removeEventListener('focus', onIpFocus)
+  if (offSysProxy) offSysProxy()
 })
 
 // ---------------------------------------------------- 网站测速 / IP 信息（Clash Verge 同款） ----
@@ -1003,7 +1010,7 @@ function saveModal() {
 }
 
 // IP 查询节流与周期：按钮 / 切回窗口 / 代理设置变更 / 定时轮询共用同一入口，
-// 避免重复请求（ip-api 免费额度约 45 次/分钟，常态 1.5 次/分钟足够）。
+// 避免重复请求（免费 IP 源都有额度上限，常态约 1.5 次/分钟足够）。
 const IP_MIN_GAP_MS = 30 * 1000
 const IP_REFRESH_MS = 90 * 1000
 let lastIpAt = 0
@@ -1081,6 +1088,8 @@ const proxySignature = () => {
 }
 
 let proxyRefreshTimer = null
+// 系统代理变更事件的取消订阅句柄
+let offSysProxy = null
 watch(proxySignature, () => {
   // 首帧 Bootstrap 填入 settings 属于初始化，不是用户改代理：跳过，
   // 否则会在挂载查询之外再打一次（此时 settings 从 null 变为实际值）。
@@ -1141,6 +1150,26 @@ watch(
     if (live && !was) refreshIpInfo(true)
   }
 )
+
+// ------------------------------------------------------------ 链路质量 ----
+
+// 质量 chip：离线或无样本时不显示，避免界面出现一排 0
+const qualityChip = computed(() => {
+  const q = state.quality || {}
+  if (!(state.online || state.sysOnline)) return ''
+  if (!q.source) return ''
+  // PPPoE 对端常常不足 1ms，RoundTripTime 会是 0；显示成 <1 比 0ms 诚实
+  const lat = q.latencyMs > 0 ? q.latencyMs : '<1'
+  return tf('home.quality.chip', lat, q.jitterMs, q.lossPct)
+})
+
+// 分级只看丢包与时延两个硬指标：丢包优先，时延次之
+const qualityTone = computed(() => {
+  const q = state.quality || {}
+  if ((q.lossPct || 0) >= 5) return 'bad'
+  if ((q.latencyMs || 0) >= 150) return 'warn'
+  return 'ok'
+})
 
 // ------------------------------------------------------------ 状态卡片 ----
 
@@ -1310,6 +1339,25 @@ const statCards = computed(() => {
 
 .hint-chip.paused {
   color: var(--c-warning);
+}
+
+/* 链路质量 chip：颜色分级只用文字色，不抢流量图的视觉重心 */
+.hint-chip.quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hint-chip.quality.ok {
+  color: var(--c-success);
+}
+
+.hint-chip.quality.warn {
+  color: var(--c-warning);
+}
+
+.hint-chip.quality.bad {
+  color: var(--c-danger);
 }
 
 /* 图表区：CV 的绘图盒子（圆角 + 悬停底色），高度固定 130px */

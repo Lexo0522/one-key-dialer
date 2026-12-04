@@ -15,22 +15,28 @@ type SpeedSample struct {
 
 // NetworkMonitorService 流量 / 在线时长 / 托盘提示的周期采样。
 type NetworkMonitorService struct {
-	isOnline         func() bool
-	trafficSupplier  func() (int64, int64)
+	isOnline func() bool
+	// trafficSupplier 返回自上次调用以来的收发字节增量；ok=false 表示读取失败。
+	trafficSupplier  func() (down, up int64, ok bool)
 	connectTime      func() int64
 	onSpeedSample    func(SpeedSample)
 	onSpeedUnavail   func()
 	onTooltipRefresh func()
 	onUptimeTick     func(seconds int64)
+	// qualitySupplier 测量一次往返时延；onQuality 接收窗口统计。
+	// 两者都为 nil 时不启动质量采样（测试与无网卡环境可省略）。
+	qualitySupplier func() (rttMs int64, source string, ok bool)
+	onQuality       func(QualitySample)
 
 	mu     sync.Mutex
 	cancel chan struct{}
 }
 
 // NewNetworkMonitorService 构造网络监控服务。
-func NewNetworkMonitorService(isOnline func() bool, trafficSupplier func() (int64, int64),
+func NewNetworkMonitorService(isOnline func() bool, trafficSupplier func() (int64, int64, bool),
 	connectTime func() int64, onSpeedSample func(SpeedSample), onSpeedUnavail func(),
-	onTooltipRefresh func(), onUptimeTick func(int64)) *NetworkMonitorService {
+	onTooltipRefresh func(), onUptimeTick func(int64),
+	qualitySupplier func() (int64, string, bool), onQuality func(QualitySample)) *NetworkMonitorService {
 	return &NetworkMonitorService{
 		isOnline:         isOnline,
 		trafficSupplier:  trafficSupplier,
@@ -39,6 +45,8 @@ func NewNetworkMonitorService(isOnline func() bool, trafficSupplier func() (int6
 		onSpeedUnavail:   onSpeedUnavail,
 		onTooltipRefresh: onTooltipRefresh,
 		onUptimeTick:     onUptimeTick,
+		qualitySupplier:  qualitySupplier,
+		onQuality:        onQuality,
 	}
 }
 
@@ -53,16 +61,21 @@ func (m *NetworkMonitorService) Start() {
 	m.cancel = cancel
 	m.mu.Unlock()
 
+	// 质量采样单独一条 goroutine：一次探测最长可能等到 ICMP 超时再回退
+	// HTTP，不能和 1 秒 tick 的流量采样挤在同一个循环里。
+	if m.qualitySupplier != nil && m.onQuality != nil {
+		go m.runQuality(cancel)
+	}
+
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		var (
-			lastReceived, lastSent int64
-			lastSampleTick         int64
-			firstSample            = true
-			lastOnline             = false
-			failCount              int
-			tick                   int64
+			lastSampleTick int64
+			firstSample    = true
+			lastOnline     = false
+			failCount      int
+			tick           int64
 		)
 		for {
 			select {
@@ -85,16 +98,23 @@ func (m *NetworkMonitorService) Start() {
 				}
 				lastOnline = online
 
-				// 离线时降低采样频率，减少 netstat 与前端刷新开销
+				// 离线时 1 秒一次的 tick 没有意义（采样本来 30 秒才做一次，
+				// 在线时长恒为 0），降到 5 秒一跳，省掉无谓的唤醒与探测调用。
+				if !online && tick%5 != 0 {
+					tick++
+					return
+				}
+
+				// 离线时降低采样频率，减少计数器读取与前端刷新开销
 				interval := int64(3)
 				if !online {
 					interval = 30
 				}
 				if tick%interval == 0 {
-					recv, sent := m.trafficSupplier()
-					if recv > 0 || sent > 0 {
-						if firstSample || recv < lastReceived || sent < lastSent {
-							lastReceived, lastSent = recv, sent
+					// 供应商返回的是「自上次调用以来的增量」，速率只需除以间隔
+					dl, ul, ok := m.trafficSupplier()
+					if ok {
+						if firstSample {
 							lastSampleTick = tick
 							firstSample = false
 						} else {
@@ -102,8 +122,6 @@ func (m *NetworkMonitorService) Start() {
 							if elapsed < 1 {
 								elapsed = 1
 							}
-							dl := recv - lastReceived
-							ul := sent - lastSent
 							if m.onSpeedSample != nil {
 								m.onSpeedSample(SpeedSample{
 									DownBytesPerSec: dl / elapsed,
@@ -112,7 +130,6 @@ func (m *NetworkMonitorService) Start() {
 									UpDelta:         ul,
 								})
 							}
-							lastReceived, lastSent = recv, sent
 							lastSampleTick = tick
 						}
 						failCount = 0
@@ -139,6 +156,36 @@ func (m *NetworkMonitorService) Start() {
 			}()
 		}
 	}()
+}
+
+// runQuality 周期性测量时延并统计窗口内的时延 / 抖动 / 丢包。
+// 离线时不采样也不污染窗口：清空一次并推一个空样本，界面据此清掉旧值。
+func (m *NetworkMonitorService) runQuality(cancel chan struct{}) {
+	ticker := time.NewTicker(qualityIntervalMs * time.Millisecond)
+	defer ticker.Stop()
+	var tracker qualityTracker
+	cleared := false
+	for {
+		select {
+		case <-cancel:
+			return
+		case <-ticker.C:
+		}
+		func() {
+			defer func() { _ = recover() }()
+			if !m.isOnline() {
+				if !cleared {
+					tracker = qualityTracker{}
+					m.onQuality(QualitySample{})
+					cleared = true
+				}
+				return
+			}
+			cleared = false
+			rtt, src, ok := m.qualitySupplier()
+			m.onQuality(tracker.record(rtt, src, ok))
+		}()
+	}
 }
 
 // Stop 停止采样。

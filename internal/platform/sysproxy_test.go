@@ -91,7 +91,7 @@ func TestIeProxyConfigFingerprint(t *testing.T) {
 // 「编译通过但运行必错」的问题。
 func TestResolvePACWithLocalScript(t *testing.T) {
 	const script = `function FindProxyForURL(url, host) {
-  if (host === "ip-api.com") return "PROXY 127.0.0.1:7897; DIRECT";
+  if (host === "ipwho.is") return "PROXY 127.0.0.1:7897; DIRECT";
   return "DIRECT";
 }`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +101,7 @@ func TestResolvePACWithLocalScript(t *testing.T) {
 	defer srv.Close()
 	pacURL := srv.URL + "/proxy.pac"
 
-	if got := resolvePAC(pacURL, "http://ip-api.com/json/"); got != "127.0.0.1:7897" {
+	if got := resolvePAC(pacURL, "https://ipwho.is/"); got != "127.0.0.1:7897" {
 		t.Fatalf("PAC 命中主机 = %q, want 127.0.0.1:7897", got)
 	}
 	if got := resolvePAC(pacURL, "https://example.com/"); got != "" {

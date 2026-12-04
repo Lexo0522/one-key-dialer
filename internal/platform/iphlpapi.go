@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -64,8 +65,10 @@ type mibIfRow struct {
 const mibIfRowSize = unsafe.Sizeof(mibIfRow{})
 
 const (
-	ifTypeEthernet = 6 // IF_TYPE_ETHERNET_CSMACD
-	ifOperOperat   = 1 // IF_OPER_STATUS_OPERATIONAL
+	ifTypeEthernet = 6  // IF_TYPE_ETHERNET_CSMACD
+	ifTypePpp      = 23 // IF_TYPE_PPP
+	ifTypeLoopback = 24 // IF_TYPE_SOFTWARE_LOOPBACK
+	ifOperOperat   = 1  // IF_OPER_STATUS_OPERATIONAL
 )
 
 // getIfTableBytes 调用 GetIfTable 返回原始缓冲与接口行数;失败 ok=false。
@@ -86,23 +89,79 @@ func getIfTableBytes() ([]byte, int, bool) {
 	return buf, num, true
 }
 
+// ifRowSample 去重聚合的输入行：一张接口一行。
+type ifRowSample struct {
+	Key  string // 物理地址；无地址的接口退回接口名
+	Recv int64
+	Sent int64
+}
+
+// aggregateUniqueInterfaces 按 Key 去重后求和。
+//
+// 同一张物理网卡会以多个 NDIS 过滤层接口出现（QoS 数据包计划程序、WFP
+// Native MAC / 802.3、Npcap 等），每行计数值完全相同。直接全表求和等于把
+// 同一份流量重复累加——实测一次 1.91MB 的下载让全表增量达到 12.07MB（约
+// 6.3 倍），速率与累计同时被放大。所以按物理地址分组，组内取最大值：
+// 镜像行数值相同，取最大即去重；用最大值而非任取一行，是为兼容各层更新
+// 不同步导致的瞬时差异。
+func aggregateUniqueInterfaces(rows []ifRowSample) (recv, sent int64) {
+	type acc struct{ recv, sent int64 }
+	seen := make(map[string]acc, len(rows))
+	for _, r := range rows {
+		cur, ok := seen[r.Key]
+		if !ok {
+			seen[r.Key] = acc{recv: r.Recv, sent: r.Sent}
+			continue
+		}
+		if r.Recv > cur.recv {
+			cur.recv = r.Recv
+		}
+		if r.Sent > cur.sent {
+			cur.sent = r.Sent
+		}
+		seen[r.Key] = cur
+	}
+	for _, v := range seen {
+		recv += v.recv
+		sent += v.sent
+	}
+	return recv, sent
+}
+
+// interfaceKey 生成去重键：优先物理地址，无地址时退回接口名。
+func interfaceKey(row *mibIfRow) string {
+	if n := int(row.PhysAddrLen); n > 0 && n <= len(row.PhysAddr) {
+		return "mac:" + string(row.PhysAddr[:n])
+	}
+	return "name:" + utf16Nul(row.Name[:])
+}
+
 // HostTrafficCounters 返回主机聚合流量计数器 [receivedBytes, sentBytes]。
-// 计数器为 32 位(与 netstat -e 相同),约 4GiB 回绕一次,由上层增量逻辑兜底。
-// 失败返回 ok=false。
+// 计数器为 32 位(与 netstat -e 同源),约 4GiB 回绕一次,由上层增量逻辑兜底。
+// 口径：按物理地址去重后求和。环回与 PPP 接口不计入——PPP 承载在物理网卡上，
+// 两边都算会让拨号流量翻倍，而拨号连接的权威口径由 DialTrafficCounters 提供。
 func HostTrafficCounters() (recv, sent int64, ok bool) {
 	buf, num, ok := getIfTableBytes()
 	if !ok {
 		return 0, 0, false
 	}
+	rows := make([]ifRowSample, 0, num)
 	for i := 0; i < num; i++ {
 		off := 4 + i*int(mibIfRowSize)
 		if off+int(mibIfRowSize) > len(buf) {
 			break
 		}
 		row := (*mibIfRow)(unsafe.Pointer(&buf[off]))
-		recv += int64(row.InOctets)
-		sent += int64(row.OutOctets)
+		if row.Type == ifTypePpp || row.Type == ifTypeLoopback {
+			continue
+		}
+		rows = append(rows, ifRowSample{
+			Key:  interfaceKey(row),
+			Recv: int64(row.InOctets),
+			Sent: int64(row.OutOctets),
+		})
 	}
+	recv, sent = aggregateUniqueInterfaces(rows)
 	return recv, sent, true
 }
 
@@ -317,22 +376,57 @@ func printableASCII(s string) bool {
 }
 
 // IcmpReachable 用 IcmpSendEcho 原生探测主机可达性(与 ping -n 1 -w <timeoutMs> 等价)。
-// host 先按 IPv4 字面量解析,失败再走 DNS(2 秒上限,与 ping 解析失败同等处理)。
 func IcmpReachable(host string, timeoutMs int) bool {
-	ip, ok := resolveIPv4(host)
-	if !ok {
-		return false
+	_, ok := IcmpProbe(host, timeoutMs)
+	return ok
+}
+
+// IcmpProbe 探测主机可达性并返回往返时延（毫秒）。
+// host 先按 IPv4 字面量解析,失败再走 DNS(2 秒上限,与 ping 解析失败同等处理)。
+// 可达性判定与 IcmpReachable 完全同源，后者只是丢弃时延的薄封装。
+func IcmpProbe(host string, timeoutMs int) (rttMs int, ok bool) {
+	const payloadSize = 32 // 与 ping.exe 默认载荷一致
+	return icmpEcho(host, payloadSize, timeoutMs, false)
+}
+
+// ipFlagDF IP_OPTION_INFORMATION.Flags 的「不分片」位（IP_FLAG_DF）。
+const ipFlagDF = 0x02
+
+// ipOptionInformation 与 Win32 IP_OPTION_INFORMATION 一致（x64 共 16 字节）。
+type ipOptionInformation struct {
+	TTL         uint8
+	TOS         uint8
+	Flags       uint8
+	OptionsSize uint8
+	OptionsData unsafe.Pointer
+}
+
+// IcmpProbeDF 用不分片（DF）标志探测：payloadSize 是 ICMP 数据长度，
+// 线路上总长 = payloadSize + 20（IPv4 头）+ 8（ICMP 头）。
+// 用于测量路径 MTU：大于路径 MTU 的 DF 报文会被丢弃或触发
+// 「需要分片」的 ICMP 错误，函数返回 false。
+func IcmpProbeDF(host string, payloadSize, timeoutMs int) (rttMs int, ok bool) {
+	if payloadSize <= 0 {
+		return 0, false
+	}
+	return icmpEcho(host, payloadSize, timeoutMs, true)
+}
+
+// icmpEcho 发送一次 ICMP Echo 并等待回复。df 为 true 时置不分片标志。
+func icmpEcho(host string, payloadSize, timeoutMs int, df bool) (rttMs int, ok bool) {
+	ip, okIP := resolveIPv4(host)
+	if !okIP {
+		return 0, false
 	}
 	if timeoutMs < 100 {
 		timeoutMs = 1000
 	}
 	h, _, _ := procIcmpCreateFile.Call()
 	if h == 0 || h == ^uintptr(0) {
-		return false
+		return 0, false
 	}
 	defer func() { _, _, _ = procIcmpCloseHandle.Call(h) }()
 
-	const payloadSize = 32 // 与 ping.exe 默认载荷一致
 	req := make([]byte, payloadSize)
 	for i := range req {
 		req[i] = 'a' + byte(i%26)
@@ -341,15 +435,57 @@ func IcmpReachable(host string, timeoutMs int) bool {
 	reply := make([]byte, 64+payloadSize+8)
 	// IPAddr 为网络字节序 DWORD:按小端打包即为 inet_addr 的返回值
 	addr := binary.LittleEndian.Uint32(ip[:])
+
+	var optPtr uintptr
+	if df {
+		opt := ipOptionInformation{TTL: 128, Flags: ipFlagDF}
+		optPtr = uintptr(unsafe.Pointer(&opt))
+		defer runtime.KeepAlive(&opt)
+	}
 	r1, _, _ := procIcmpSendEcho.Call(h, uintptr(addr),
-		uintptr(unsafe.Pointer(&req[0])), payloadSize, 0,
+		uintptr(unsafe.Pointer(&req[0])), uintptr(payloadSize), optPtr,
 		uintptr(unsafe.Pointer(&reply[0])), uintptr(len(reply)),
 		uintptr(timeoutMs))
 	if r1 == 0 {
-		return false // 0 个回复
+		return 0, false // 0 个回复：超时，或本地就因超过 MTU 发不出去
 	}
 	// ICMP_ECHO_REPLY.Status 偏移 4;IP_SUCCESS = 0
-	return binary.LittleEndian.Uint32(reply[4:8]) == 0
+	if binary.LittleEndian.Uint32(reply[4:8]) != 0 {
+		return 0, false
+	}
+	// ICMP_ECHO_REPLY.RoundTripTime 偏移 8（ULONG，毫秒）
+	return int(binary.LittleEndian.Uint32(reply[8:12])), true
+}
+
+// InterfaceMtuFor 返回访问 dst 所走接口的 MTU。
+// 用于 MTU 黑洞判定：本地接口 MTU 大于路径 MTU 时，「小包通、大包挂」，
+// 表现为能 ping 通但网页打不开、下载卡死。
+func InterfaceMtuFor(dst string) (uint32, bool) {
+	ip, ok := resolveIPv4(dst)
+	if !ok {
+		return 0, false
+	}
+	var best uint32
+	addr := binary.LittleEndian.Uint32(ip[:])
+	if r1, _, _ := procGetBestInterface.Call(uintptr(addr),
+		uintptr(unsafe.Pointer(&best))); r1 != 0 || best == 0 {
+		return 0, false
+	}
+	buf, num, ok := getIfTableBytes()
+	if !ok {
+		return 0, false
+	}
+	for i := 0; i < num; i++ {
+		off := 4 + i*int(mibIfRowSize)
+		if off+int(mibIfRowSize) > len(buf) {
+			break
+		}
+		row := (*mibIfRow)(unsafe.Pointer(&buf[off]))
+		if row.Index == best {
+			return row.Mtu, true
+		}
+	}
+	return 0, false
 }
 
 // resolveIPv4 解析主机为 IPv4 四字节;字面量优先,DNS 限时 2 秒。

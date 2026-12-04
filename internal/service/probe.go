@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -90,6 +91,10 @@ func httpReachable(client *http.Client, target string, timeoutMs int) bool {
 		return false
 	}
 	code := resp.StatusCode
+	// 读掉一点 body 再关：让连接能回到连接池复用，否则每次探测都重新握手。
+	// generate_204 这类目标 body 为空，读到 EOF 即复用；body 更长时最多回退成
+	// 不复用，不影响正确性。口径与 webcheck.probeOnce 保持一致。
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
 	resp.Body.Close()
 	if code >= 200 && code < 400 {
 		return true
@@ -106,6 +111,8 @@ func httpReachable(client *http.Client, target string, timeoutMs int) bool {
 	if err != nil {
 		return false
 	}
-	defer resp2.Body.Close()
-	return resp2.StatusCode >= 200 && resp2.StatusCode < 400
+	code2 := resp2.StatusCode
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp2.Body, 1))
+	resp2.Body.Close()
+	return code2 >= 200 && code2 < 400
 }

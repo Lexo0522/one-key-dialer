@@ -105,6 +105,52 @@ var (
 	sysProxyCache = map[string]sysProxyEntry{}
 )
 
+// InvalidateSystemProxyCache 丢弃已缓存的地理解析结果。
+// 供注册表变更通知调用：切换系统代理后不必等 30 秒 TTL 过期。
+func InvalidateSystemProxyCache() {
+	sysProxyMu.Lock()
+	if len(sysProxyCache) > 0 {
+		sysProxyCache = map[string]sysProxyEntry{}
+	}
+	sysProxyMu.Unlock()
+}
+
+// 系统代理设置所在的注册表位置（当前用户）。
+const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
+
+// StartSystemProxyWatch 监听当前用户代理设置的变化，变更时清缓存并回调。
+//
+// 用同步模式的 RegNotifyChangeKeyValue 阻塞等待，省掉事件对象与句柄回收；
+// 调用方只需在进程生命周期内调用一次，goroutine 随进程退出结束。
+// 打开键失败（权限/策略限制）时静默返回：这只是让刷新退回 TTL 轮询，
+// 不影响功能，不值得打扰用户。
+func StartSystemProxyWatch(onChange func()) {
+	if onChange == nil {
+		return
+	}
+	go func() {
+		path, err := windows.UTF16PtrFromString(internetSettingsKey)
+		if err != nil {
+			return
+		}
+		var hKey windows.Handle
+		if err := windows.RegOpenKeyEx(windows.HKEY_CURRENT_USER, path, 0,
+			windows.KEY_NOTIFY, &hKey); err != nil {
+			return
+		}
+		defer func() { _ = windows.RegCloseKey(hKey) }()
+		for {
+			// 同步调用：阻塞直到该键的值集合发生变化
+			if err := windows.RegNotifyChangeKeyValue(hKey, false,
+				windows.REG_NOTIFY_CHANGE_LAST_SET, 0, false); err != nil {
+				return
+			}
+			InvalidateSystemProxyCache()
+			onChange()
+		}
+	}()
+}
+
 // SystemProxyForURL 返回当前系统代理对该 URL 生效的代理地址。
 // 返回 nil 表示直连（未配置代理、PAC 返回 DIRECT，或解析失败回退直连）。
 //

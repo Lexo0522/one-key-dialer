@@ -35,8 +35,18 @@ func Version() string {
 // 用 StripV 归一化：-ldflags 注入的值可能自带 v / V 前缀，直接拼接会出现 vv1.x.x。
 func Display() string { return "v" + StripV(Version()) }
 
-// UserAgent 返回出站请求的 UA。
+// UserAgent 返回出站请求的 UA（探测、门户认证等自有请求）。
 func UserAgent() string { return "PPPoEDialer/" + Version() }
+
+// BrowserUserAgent 返回「当成浏览器」用的 UA，仅用于网站时延测量。
+//
+// 两类 UA 是刻意分开的，不是遗漏：部分站点对非浏览器 UA 直接拒答（403/405），
+// 用 App UA 测量会把「站点拒绝」误判成「链路不通」。集中在这里定义，
+// 避免同一串魔术字符散落在各 service 里各自漂移。
+func BrowserUserAgent() string {
+	return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+		"(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+}
 
 const (
 	// GitHubRepo 更新检查用的仓库（owner/name）。

@@ -2,6 +2,7 @@ package platform
 
 import (
 	"encoding/binary"
+	"sync"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -12,9 +13,11 @@ import (
 // 覆盖「程序重启但系统 PPPoE 连接仍在」的场景。任一环节失败优雅降级。
 
 var (
-	procRasEnumConnectionsW         = rasapi32.NewProc("RasEnumConnectionsW")
-	procRasGetConnectionStatisticsW = rasapi32.NewProc("RasGetConnectionStatisticsW")
-	procRasGetProjectionInfoW       = rasapi32.NewProc("RasGetProjectionInfoW")
+	procRasEnumConnectionsW = rasapi32.NewProc("RasEnumConnectionsW")
+	// RasGetConnectionStatistics 没有 A/W 变体：RAS_STATS 不含字符串，
+	// 系统只导出无后缀的版本。写成 W 会 Find 失败，统计静默全零。
+	procRasGetConnectionStatistics = rasapi32.NewProc("RasGetConnectionStatistics")
+	procRasGetProjectionInfoW      = rasapi32.NewProc("RasGetProjectionInfoW")
 )
 
 // RasStatInfo PPP 连接的链路级统计快照。
@@ -29,18 +32,46 @@ type RasStatInfo struct {
 	DurationSec uint64 // 连接时长（秒）
 }
 
-// RASCONN x64 布局：DWORD dwSize@0、HRASCONN@8（8 字节对齐）、
-// szEntryName[257]@16、szDeviceType[17]、szDeviceName[129]，其后为
-// Win2000/XP 追加字段（szPhonebook/dwSubEntry/guidEntry/dwFlags/luid/
-// guidCorrelationId）。dwSize 传 SDK 完整尺寸（sizeof(RASCONN)=1392），
-// 系统按最新布局填充；目标平台为 Win10/11，不再做旧版尺寸回退。
-const (
-	rasconnSizeX64   = 1392
-	rasconnOffHandle = 8
-	rasconnOffEntry  = 16 // [257]uint16
-	rasconnMaxEntry  = 257
+// RASCONN 的布局在各 Windows 版本上不一致，硬编码尺寸会让
+// RasEnumConnections 直接返回 ERROR_INVALID_SIZE(632)——本机实测即如此，
+// 表现为「连接详情」恒不可用。这里改为运行期自动校准：
+//
+//	Win10/11 实测：sizeof=1344，4 字节对齐（dwSize@0、HRASCONN@4、szEntryName@12）
+//	旧 SDK 头文件：sizeof=1392，8 字节对齐（HRASCONN@8、szEntryName@16）
+//
+// 逐候选试探，第一个被系统接受的即为当前平台的布局，结果缓存复用。
+type rasConnLayout struct {
+	size      int
+	handleOff int
+	entryOff  int
+}
 
-	rasStatsSize = 64 // RAS_STATS：16 × DWORD
+var rasConnLayouts = []rasConnLayout{
+	{size: 1344, handleOff: 4, entryOff: 12},
+	{size: 1392, handleOff: 8, entryOff: 16},
+	{size: 1400, handleOff: 8, entryOff: 16},
+}
+
+var (
+	rasLayoutOnce sync.Once
+	rasLayout     rasConnLayout
+	rasLayoutOK   bool
+)
+
+const (
+	rasconnMaxEntry = 257
+	// errRasBufferTooSmall：布局被接受但缓冲不够，说明尺寸判断已成功
+	errRasBufferTooSmall = 603
+
+	rasStatsSize = 60 // RAS_STATS：15 × DWORD（实测，传 64 会被拒为 ERROR_INVALID_SIZE）
+	// RAS_STATS 字段位置：dwBytesXmited@4 / dwBytesRcvd@8 / 错误计数 20..40 /
+	// dwBps@52 / dwConnectDuration@56，均按 DWORD 步长。
+	rasStatsOffBytesUp    = 4
+	rasStatsOffBytesDown  = 8
+	rasStatsOffBps        = 52
+	rasStatsOffDurationMs = 56
+	rasStatsOffErrFirst   = 20
+	rasStatsOffErrLast    = 40
 
 	rasPppIpSize      = 80 // RASPPPIPW 含 Win2000 追加的 dwOptions/dwServerOptions
 	rasPppIpOffLocal  = 8  // szIpAddress[16]
@@ -48,6 +79,29 @@ const (
 
 	raspPppIp = 0x8021 // RASP_PppIp（PPP 协议号）
 )
+
+// resolveRasLayout 试探出当前平台接受的 RASCONN 布局并缓存。
+// 单元素试探：系统在 dwSize 不符时返回 ERROR_INVALID_SIZE，符合则正常填充。
+func resolveRasLayout() (rasConnLayout, bool) {
+	rasLayoutOnce.Do(func() {
+		for _, l := range rasConnLayouts {
+			buf := make([]byte, l.size)
+			binary.LittleEndian.PutUint32(buf, uint32(l.size))
+			size := uint32(len(buf))
+			var count uint32
+			ret, _, _ := procRasEnumConnectionsW.Call(
+				uintptr(unsafe.Pointer(&buf[0])),
+				uintptr(unsafe.Pointer(&size)),
+				uintptr(unsafe.Pointer(&count)),
+			)
+			if ret == 0 || ret == errRasBufferTooSmall {
+				rasLayout, rasLayoutOK = l, true
+				return
+			}
+		}
+	})
+	return rasLayout, rasLayoutOK
+}
 
 // ConnectionStats 查询指定连接的链路级统计与 PPP 协商 IP。
 // 连接不存在或枚举失败返回 nil，调用方按「暂不可用」降级展示。
@@ -62,16 +116,37 @@ func ConnectionStats(entryName string) *RasStatInfo {
 	return info
 }
 
+// DialTrafficCounters 返回指定拨号连接的链路级收发字节 [recv, sent]。
+//
+// 这是"本次连接累计"的权威口径：PPP 层计数，连接重建即归零，且不会像
+// GetIfTable 那样把同一份流量按 NDIS 过滤层重复累加。字段是 32 位 DWORD，
+// 约 4GiB 回绕一次，增量计算由 TrafficSampler 按模 2^32 处理。
+// 连接不存在（未拨号）或枚举失败返回 ok=false。
+func DialTrafficCounters(entryName string) (recv, sent int64, ok bool) {
+	if entryName == "" {
+		return 0, 0, false
+	}
+	st := ConnectionStats(entryName)
+	if st == nil || !st.Connected {
+		return 0, 0, false
+	}
+	return int64(st.BytesDown), int64(st.BytesUp), true
+}
+
 // findRasConnectionHandle 枚举系统全部 RAS 连接，返回指定连接名的 HRASCONN。
 func findRasConnectionHandle(entryName string) (uintptr, bool) {
 	if entryName == "" || procRasEnumConnectionsW.Find() != nil {
 		return 0, false
 	}
-	// 缓冲头部 4 字节为元素数占位；每个元素都要写 dwSize 标识布局版本
+	layout, ok := resolveRasLayout()
+	if !ok {
+		return 0, false
+	}
+	// RASCONN 是纯数组，没有元素数头；每个元素的 dwSize 都要写布局版本
 	const maxConns = 16
-	buf := make([]byte, 4+maxConns*rasconnSizeX64)
+	buf := make([]byte, maxConns*layout.size)
 	for i := 0; i < maxConns; i++ {
-		binary.LittleEndian.PutUint32(buf[4+i*rasconnSizeX64:], rasconnSizeX64)
+		binary.LittleEndian.PutUint32(buf[i*layout.size:], uint32(layout.size))
 	}
 	size := uint32(len(buf))
 	var count uint32
@@ -88,9 +163,9 @@ func findRasConnectionHandle(entryName string) (uintptr, bool) {
 		n = maxConns
 	}
 	for i := 0; i < n; i++ {
-		off := 4 + i*rasconnSizeX64
-		if utf16At(buf[off+rasconnOffEntry:], rasconnMaxEntry) == entryName {
-			return uintptr(binary.LittleEndian.Uint64(buf[off+rasconnOffHandle:])), true
+		off := i * layout.size
+		if utf16At(buf[off+layout.entryOff:], rasconnMaxEntry) == entryName {
+			return uintptr(binary.LittleEndian.Uint64(buf[off+layout.handleOff:])), true
 		}
 	}
 	return 0, false
@@ -98,22 +173,23 @@ func findRasConnectionHandle(entryName string) (uintptr, bool) {
 
 // fillRasStats 填充链路统计；调用失败保留零值（IP 仍可能已取得）。
 func fillRasStats(h uintptr, info *RasStatInfo) {
-	if procRasGetConnectionStatisticsW.Find() != nil {
+	if procRasGetConnectionStatistics.Find() != nil {
 		return
 	}
 	buf := make([]byte, rasStatsSize)
 	binary.LittleEndian.PutUint32(buf, rasStatsSize)
-	ret, _, _ := procRasGetConnectionStatisticsW.Call(h, uintptr(unsafe.Pointer(&buf[0])))
+	ret, _, _ := procRasGetConnectionStatistics.Call(h, uintptr(unsafe.Pointer(&buf[0])))
 	if ret != 0 {
 		return
 	}
 	dw := func(off int) uint32 { return binary.LittleEndian.Uint32(buf[off:]) }
-	info.BytesUp = uint64(dw(4))   // dwBytesXmited
-	info.BytesDown = uint64(dw(8)) // dwBytesRcvd
-	info.ErrTotal = uint64(dw(20)) + uint64(dw(24)) + uint64(dw(28)) +
-		uint64(dw(32)) + uint64(dw(36)) + uint64(dw(40))
-	info.Bps = uint64(dw(56))                // dwBps
-	info.DurationSec = uint64(dw(60)) / 1000 // dwConnectDuration(ms)
+	info.BytesUp = uint64(dw(rasStatsOffBytesUp))
+	info.BytesDown = uint64(dw(rasStatsOffBytesDown))
+	for off := rasStatsOffErrFirst; off <= rasStatsOffErrLast; off += 4 {
+		info.ErrTotal += uint64(dw(off))
+	}
+	info.Bps = uint64(dw(rasStatsOffBps))
+	info.DurationSec = uint64(dw(rasStatsOffDurationMs)) / 1000
 }
 
 // fillProjectionIp 填充 PPP 协商的本机/服务器 IP；失败留空。

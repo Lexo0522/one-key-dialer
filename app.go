@@ -21,17 +21,19 @@ import (
 
 // 事件名（前后端通信契约）
 const (
-	EvtLog      = "app:log"
-	EvtStatus   = "app:status"
-	EvtSpeed    = "app:speed"
-	EvtUptime   = "app:uptime"
-	EvtSettings = "app:settings"
-	EvtUpdate   = "app:update"
-	EvtNotify   = "app:notify"
-	EvtLang     = "app:lang"
-	EvtWifi     = "app:wifi"
-	EvtDial     = "app:dial"
-	EvtDiag     = "app:diag"
+	EvtLog         = "app:log"
+	EvtStatus      = "app:status"
+	EvtSpeed       = "app:speed"
+	EvtUptime      = "app:uptime"
+	EvtSettings    = "app:settings"
+	EvtUpdate      = "app:update"
+	EvtNotify      = "app:notify"
+	EvtLang        = "app:lang"
+	EvtWifi        = "app:wifi"
+	EvtDial        = "app:dial"
+	EvtDiag        = "app:diag"
+	EvtQuality     = "app:quality"
+	EvtSystemProxy = "app:sysproxy"
 )
 
 // 更新阶段标识：随 app:update 事件下发，前端据此决定弹窗形态与可用操作。
@@ -93,6 +95,7 @@ type App struct {
 	sessionUp        int64
 	downSpeed        int64
 	upSpeed          int64
+	quality          service.QualitySample
 	// 会话流量峰值与近 10 分钟采样窗口（mu 保护，见 app_traffic.go）。
 	trafficPeakDown int64
 	trafficPeakUp   int64
@@ -172,7 +175,7 @@ func (a *App) startup(ctx context.Context) {
 	a.proxyStore = storage.NewProxyStore(filepath.Join(a.dataDir, "proxy.json"), storage.DpapiSecretProtector{})
 
 	a.autoStart = service.NewStartupService(a.logSvc)
-	a.sampler = service.NewTrafficSampler(warn)
+	a.sampler = service.NewTrafficSampler(warn, model.ConnectionName, func() bool { return a.effectiveOnline() })
 
 	a.ras = platform.NewRasModule(model.ConnectionName, platform.PhonebookFile())
 	a.lifecycle = &service.DialLifecycle{}
@@ -204,7 +207,7 @@ func (a *App) startup(ctx context.Context) {
 
 	a.monitor = service.NewNetworkMonitorService(
 		func() bool { return a.effectiveOnline() },
-		func() (int64, int64) { return a.sampler.Sample() },
+		func() (int64, int64, bool) { return a.sampler.Sample() },
 		func() int64 { return a.effectiveConnectTimeMs() },
 		func(s service.SpeedSample) {
 			a.mu.Lock()
@@ -223,7 +226,14 @@ func (a *App) startup(ctx context.Context) {
 		},
 		func() { a.emit(EvtSpeed, a.speedPayload(0, 0)) },
 		a.refreshTray,
-		func(seconds int64) { a.emit(EvtUptime, seconds) })
+		func(seconds int64) { a.emit(EvtUptime, seconds) },
+		func() (int64, string, bool) { return service.LatencyProbe(a.probeConfig()) },
+		func(q service.QualitySample) {
+			a.mu.Lock()
+			a.quality = q
+			a.mu.Unlock()
+			a.emit(EvtQuality, q)
+		})
 
 	a.diag = service.NewDiagnostics(a.ras, a.logSvc)
 
@@ -265,6 +275,9 @@ func (a *App) startup(ctx context.Context) {
 	a.monitor.Start()
 	a.startSysProbe()
 	a.startLangWatcher()
+	// 系统代理变更改为事件驱动：切换代理/VPN 后首页 IP 卡片立即刷新，
+	// 不必等 30 秒缓存过期或 90 秒轮询。
+	platform.StartSystemProxyWatch(func() { a.emit(EvtSystemProxy, true) })
 	if a.settings.Current().AutoReconnect {
 		a.reconnect.Start(a.settings.Current().IntervalSeconds, true)
 	}
@@ -409,6 +422,7 @@ func (a *App) Bootstrap() AppState {
 		DataDir:          a.dataDir,
 		UpdatesDir:       platform.UpdatesDir(),
 		Traffic:          a.trafficSnapshot(),
+		Quality:          a.qualitySnapshot(),
 	}
 }
 
