@@ -152,8 +152,10 @@ const (
 // 测试可替换。返回 nil 表示直连。
 var systemProxyForURL = platform.SystemProxyForURL
 
-// ipQueryURL IP 查询主源：PAC 是按 URL 决策的，解析出口时用它的地址。
-const ipQueryURL = "http://ip-api.com/json/?lang=zh-CN&fields=status,country,regionName,city,isp,as,timezone,query"
+// ipQueryURL IP 查询主源。必须是 HTTPS：查询本身会暴露「谁在查出口 IP」，
+// 且明文响应可被中间人改写（ip-api.com 免费版只提供 HTTP，已弃用）。
+// PAC 是按 URL 决策的，解析出口时用它的地址。
+const ipQueryURL = "https://ipwho.is/?lang=zh-CN&fields=success,message,ip,country,region,city,timezone,connection"
 
 // ipQueryClient 选择 IP 查询的出口，优先级：应用内代理 → 系统代理 → 直连。
 // 只有 IP 查询跟随系统代理；测速仍按应用内代理或直连，保持「本机到站点
@@ -201,7 +203,7 @@ type IPInfo struct {
 }
 
 // FetchIPInfo 查询公网出口 IP 与运营商归属。
-// 主源 ip-api.com（中文、免费），失败回退 ipinfo.io（英文）；
+// 主源 ipwho.is（HTTPS、支持中文），失败回退 ipinfo.io；
 // 两个源各 4 秒超时，整体不超过约 8 秒。
 func FetchIPInfo(pc model.ProxyConfig) IPInfo {
 	client, egress := ipQueryClient(pc)
@@ -211,42 +213,72 @@ func FetchIPInfo(pc model.ProxyConfig) IPInfo {
 		Egress:   egress,
 	}
 	if raw := fetchJSON(client, ipQueryURL); raw != nil {
-		var r struct {
-			Status     string `json:"status"`
-			Country    string `json:"country"`
-			RegionName string `json:"regionName"`
-			City       string `json:"city"`
-			Isp        string `json:"isp"`
-			As         string `json:"as"`
-			Timezone   string `json:"timezone"`
-			Query      string `json:"query"`
-		}
-		if json.Unmarshal(raw, &r) == nil && r.Status == "success" && r.Query != "" {
-			info.Ip, info.Country, info.RegionName = r.Query, r.Country, r.RegionName
-			info.City, info.Isp, info.As = r.City, r.Isp, r.As
-			info.Timezone = r.Timezone
+		if applyIpwho(raw, &info) {
 			return info
 		}
 	}
 	// 回退源：ipinfo.io（字段 ip/city/region/country/org/timezone，英文）
 	if raw := fetchJSON(client, "https://ipinfo.io/json"); raw != nil {
-		var r struct {
-			Ip       string `json:"ip"`
-			City     string `json:"city"`
-			Region   string `json:"region"`
-			Country  string `json:"country"`
-			Org      string `json:"org"`
-			Timezone string `json:"timezone"`
-		}
-		if json.Unmarshal(raw, &r) == nil && r.Ip != "" {
-			info.Ip, info.City, info.RegionName = r.Ip, r.City, r.Region
-			info.Country = r.Country
-			info.Isp, info.As = splitOrg(r.Org)
-			info.Timezone = r.Timezone
+		if applyIpinfo(raw, &info) {
 			return info
 		}
 	}
 	return info
+}
+
+// applyIpwho 把 ipwho.is 的响应写进 info；success 为 false 或 IP 缺失时返回 false。
+func applyIpwho(raw []byte, info *IPInfo) bool {
+	var r struct {
+		Success  bool   `json:"success"`
+		Message  string `json:"message"`
+		IP       string `json:"ip"`
+		Country  string `json:"country"`
+		Region   string `json:"region"`
+		City     string `json:"city"`
+		Timezone struct {
+			ID string `json:"id"`
+		} `json:"timezone"`
+		Connection struct {
+			ASN int    `json:"asn"`
+			Org string `json:"org"`
+			ISP string `json:"isp"`
+		} `json:"connection"`
+	}
+	if json.Unmarshal(raw, &r) != nil || !r.Success || r.IP == "" {
+		return false
+	}
+	info.Ip, info.Country, info.RegionName = r.IP, r.Country, r.Region
+	info.City, info.Timezone = r.City, r.Timezone.ID
+	// ISP 与 AS 分两行展示，运营商名优先用 isp，缺失时退回 org
+	info.Isp = r.Connection.ISP
+	if info.Isp == "" {
+		info.Isp = r.Connection.Org
+	}
+	if r.Connection.ASN > 0 {
+		info.As = "AS" + strconv.Itoa(r.Connection.ASN)
+	}
+	return true
+}
+
+// applyIpinfo 把 ipinfo.io 的响应写进 info；IP 缺失时返回 false。
+func applyIpinfo(raw []byte, info *IPInfo) bool {
+	var r struct {
+		Ip       string `json:"ip"`
+		City     string `json:"city"`
+		Region   string `json:"region"`
+		Country  string `json:"country"`
+		Org      string `json:"org"`
+		Timezone string `json:"timezone"`
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Ip == "" {
+		return false
+	}
+	info.Ip, info.City, info.RegionName = r.Ip, r.City, r.Region
+	info.Country = r.Country
+	// splitOrg 返回的是 (as, isp)，别按字段名顺序误写，否则运营商与 AS 会互换
+	info.As, info.Isp = splitOrg(r.Org)
+	info.Timezone = r.Timezone
+	return true
 }
 
 // splitOrg 把 ipinfo 的 "AS4134 Chinanet" 拆成 AS 号与运营商名。

@@ -1003,7 +1003,7 @@ function saveModal() {
 }
 
 // IP 查询节流与周期：按钮 / 切回窗口 / 代理设置变更 / 定时轮询共用同一入口，
-// 避免重复请求（ip-api 免费额度约 45 次/分钟，常态 1.5 次/分钟足够）。
+// 避免重复请求（免费 IP 源都有额度上限，常态约 1.5 次/分钟足够）。
 const IP_MIN_GAP_MS = 30 * 1000
 const IP_REFRESH_MS = 90 * 1000
 let lastIpAt = 0
