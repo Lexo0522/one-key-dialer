@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -221,7 +222,8 @@ func (a *App) prepareAndLaunch(pkg *update.VerifiedPackage, progress updateProgr
 // 过不了 per-machine MSI 的 UAC。这里在代理启动时读走标记，记日志并发
 // 托盘气泡，让失败有明确归因与下一步动作。
 func (a *App) reportLastUpdateFailure() {
-	marker := filepath.Join(platform.UpdatesDir(), update.FailureMarkerName)
+	updates := platform.UpdatesDir()
+	marker := filepath.Join(updates, update.FailureMarkerName)
 	data, err := os.ReadFile(marker)
 	if err != nil {
 		return
@@ -232,13 +234,31 @@ func (a *App) reportLastUpdateFailure() {
 	if code == "" {
 		code = "?"
 	}
-	msg := i18n.Tf("update.msiFailedHint", code)
+	msg := updateFailureMessage(code, filepath.Join(updates, update.MsiLogName))
 	a.logSvc.Error(msg)
 	// 此刻托盘可能尚未就绪（本任务与 initTray 并行起步），气泡延迟几秒
 	// 发出，避开「托盘没起来、提示被静默丢弃」的窗口。
 	a.exec.Schedule(3*time.Second, func() {
 		a.notify(i18n.T("update.msiFailedTitle"), msg, service.ToneError)
 	})
+}
+
+// updateFailureMessage 把失败标记（msiexec 退出码，或 UAC 被拒的 1223）
+// 转成用户能据以行动的文案。退出码本身区分不了根因，辅助读 MSI 详细日志
+// 里的 Windows Installer 错误码：1730 = 非管理员删不掉 per-machine 旧版，
+// 是最常见的一种；有具体码时一并报出，并给出日志路径便于排查。
+func updateFailureMessage(code, msiLogPath string) string {
+	if code == strconv.Itoa(update.UacDeniedExitCode) {
+		return i18n.T("update.msiFailedUacDenied")
+	}
+	reason := update.MsiLogErrorCode(msiLogPath)
+	if reason == 1730 {
+		return i18n.T("update.msiFailedNoAdmin")
+	}
+	if reason > 0 {
+		return i18n.Tf("update.msiFailedWithReason", code, reason, msiLogPath)
+	}
+	return i18n.Tf("update.msiFailedHint", code)
 }
 
 // quitUIProcesses 广播 sys:quit，让接入中的 UI 进程立即开始退出。

@@ -38,6 +38,22 @@ const (
 	// msiexec 的退出码。应用下次启动时读取并提示用户，让「静默失败」
 	// （典型：标准用户过不了 per-machine MSI 的 UAC）有明确归因。
 	FailureMarkerName = "update-failed.txt"
+	// MsiLogName MSI 安装的详细日志。/qn 静默安装不弹任何窗口，失败时退出码
+	// （1603）说明不了根因；/l*v 日志里有 MSIHANDLE / error 1730 等具体错误，
+	// 应用下次启动读标记后可附上根因，避免只报一个无意义的 1603。
+	MsiLogName = "msi-install.log"
+	// MsiResultName 提权实例写回 msiexec 退出码的文件。start-Process 的
+	// -PassThru.ExitCode 在 UAC 跨令牌（标准用户输入管理员凭据）时可能为
+	// null，不能作为判据；由真正跑 msiexec 的那个进程自己写退出码才可靠。
+	MsiResultName = "msi-result.txt"
+	// ElevatedMsiArg 自提权的命令行开关。提权会启动新进程、不继承环境变量，
+	// 所以路径全部以字面量写进脚本，只有「以什么身份运行」靠这个开关区分。
+	ElevatedMsiArg = "__elevated_msi"
+
+	// UacDeniedExitCode 是 PowerShell Start-Process -Verb RunAs 在用户拒绝
+	// UAC 或被策略阻止时抛出的退出码（ERROR_CANCELLED）。bat 脚本把它和
+	// msiexec 的退出码一起写进失败标记，应用据此给出「需要管理员权限」提示。
+	UacDeniedExitCode = 1223
 
 	// WaitSleepCmd 等待循环里的「睡一秒」。
 	//

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -54,6 +55,49 @@ func TestZipApplyScriptRefusesTempInstallDir(t *testing.T) {
 	}
 	if !strings.Contains(string(okData), "xcopy") {
 		t.Errorf("normal install script missing xcopy:\n%s", okData)
+	}
+}
+
+// TestMsiApplyScriptRequestsElevation per-machine MSI 的升级必须先删旧版，
+// 标准用户令牌做不到（实测 error 1730 → 1603）。脚本必须显式走 UAC 提权，
+// 而不是让 msiexec 继承 CreateProcess 的标准用户令牌。
+func TestMsiApplyScriptRequestsElevation(t *testing.T) {
+	dir := t.TempDir()
+	m := &Module{updatesDir: dir}
+	script, err := m.writeMsiApplyScript(filepath.Join(dir, "pkg.msi"), `C:\Program Files\PPPoEDialer`, nil)
+	if err != nil {
+		t.Fatalf("writeMsiApplyScript: %v", err)
+	}
+	data, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatalf("read script: %v", err)
+	}
+	body := string(data)
+
+	for _, want := range []string{
+		"-Verb RunAs",                   // 请求 UAC 提权
+		"-Wait",                         // 等提权实例跑完
+		ElevatedMsiArg,                  // 自提权开关
+		"/l*v",                          // 写详细日志，失败时可查根因
+		MsiLogName,                      // 日志落在 updates 目录
+		MsiResultName,                   // 提权实例写回退出码
+		"%~f0",                          // 重跑自身（提权后环境变量不继承）
+		"1223",                          // UAC 被拒有自己的退出码
+		strconv.Itoa(UacDeniedExitCode), // 常量与脚本文本一致
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("script lacks %q (elevated MSI install is broken):\n%s", want, body)
+		}
+	}
+	// msiexec /i 只能出现在提权分支（label 之后）；出现在前面就是 1730 的根因。
+	elevated := strings.Index(body, ":msi_install_elevated")
+	install := strings.Index(body, `msiexec /i "`)
+	if elevated < 0 || install < 0 || install < elevated {
+		t.Errorf("msiexec /i must only run in the elevated branch (elevated at %d, msiexec at %d):\n%s", elevated, install, body)
+	}
+	// 退出码必须由提权实例自己写回，不能靠 -PassThru.ExitCode —— 跨令牌时可能为 null。
+	if strings.Contains(body, "PassThru") {
+		t.Errorf("script relies on Start-Process -PassThru.ExitCode, which is unreliable across UAC tokens:\n%s", body)
 	}
 }
 
