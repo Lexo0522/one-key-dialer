@@ -60,14 +60,14 @@ func (a *App) setOnline(online bool) {
 	if online {
 		if a.connectTimeMs == 0 {
 			a.connectTimeMs = time.Now().UnixMilli()
-			a.sessionDown, a.sessionUp = 0, 0
+			a.resetTrafficLocked()
 		}
 		// 拨号接管后直连态失效：静默清除，探测循环不会再误标记
 		a.sysOnline = false
 		a.sysConnectTimeMs = 0
 	} else {
 		a.connectTimeMs = 0
-		a.sessionDown, a.sessionUp = 0, 0
+		a.resetTrafficLocked()
 	}
 	a.mu.Unlock()
 	if changed {

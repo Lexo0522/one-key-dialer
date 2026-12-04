@@ -93,8 +93,12 @@ type App struct {
 	sessionUp        int64
 	downSpeed        int64
 	upSpeed          int64
-	pendingUser      string
-	pendingPass      []byte
+	// 会话流量峰值与近 10 分钟采样窗口（mu 保护，见 app_traffic.go）。
+	trafficPeakDown int64
+	trafficPeakUp   int64
+	trafficSamples  []TrafficSampleDTO
+	pendingUser     string
+	pendingPass     []byte
 
 	updateMu   sync.Mutex
 	updateBusy bool
@@ -205,12 +209,19 @@ func (a *App) startup(ctx context.Context) {
 		func(s service.SpeedSample) {
 			a.mu.Lock()
 			a.downSpeed, a.upSpeed = s.DownBytesPerSec, s.UpBytesPerSec
-			a.sessionDown += s.DownDelta
-			a.sessionUp += s.UpDelta
+			a.recordTrafficLocked(s, time.Now().UnixMilli())
+			payload := SpeedPayload{
+				Down:        s.DownBytesPerSec,
+				Up:          s.UpBytesPerSec,
+				SessionDown: a.sessionDown,
+				SessionUp:   a.sessionUp,
+				PeakDown:    a.trafficPeakDown,
+				PeakUp:      a.trafficPeakUp,
+			}
 			a.mu.Unlock()
-			a.emit(EvtSpeed, SpeedPayload{Down: s.DownBytesPerSec, Up: s.UpBytesPerSec})
+			a.emit(EvtSpeed, payload)
 		},
-		func() { a.emit(EvtSpeed, SpeedPayload{Down: 0, Up: 0}) },
+		func() { a.emit(EvtSpeed, a.speedPayload(0, 0)) },
 		a.refreshTray,
 		func(seconds int64) { a.emit(EvtUptime, seconds) })
 
@@ -397,6 +408,7 @@ func (a *App) Bootstrap() AppState {
 		Lang:             i18n.Lang(),
 		DataDir:          a.dataDir,
 		UpdatesDir:       platform.UpdatesDir(),
+		Traffic:          a.trafficSnapshot(),
 	}
 }
 
@@ -812,8 +824,9 @@ func (a *App) SiteLatencyCheck(urls []string) []SiteLatencyDTO {
 }
 
 // GetIPInfo 查询公网出口 IP 与运营商归属（主源失败自动回退）。
-// 出口同上：代理未启用时直连（显示 PPPoE 拨号线路出口），启用时经代理
-// 查询（显示代理出口），ViaProxy 回显本次数据的实际出口。
+// 出口逐级回退：应用内代理 → 系统代理（固定代理 / PAC）→ 直连；Egress
+// 回显本次查询实际走的出口。卡片展示的是「本次查询的出口」，不是系统整体
+// 出口（TUN 类 VPN 不经过代理层，仍显示直连查询但 IP 已随路由变化）。
 func (a *App) GetIPInfo() IPInfoDTO {
 	info := service.FetchIPInfo(a.proxyConfig())
 	return IPInfoDTO{
@@ -826,6 +839,7 @@ func (a *App) GetIPInfo() IPInfoDTO {
 		Timezone:   info.Timezone,
 		LocalIp:    info.LocalIp,
 		ViaProxy:   info.ViaProxy,
+		Egress:     info.Egress,
 	}
 }
 

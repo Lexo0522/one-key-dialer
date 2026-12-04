@@ -40,6 +40,76 @@ func TestSplitOrg(t *testing.T) {
 	}
 }
 
+// TestIPQueryClient IP 查询出口：应用内代理 > 系统代理 > 直连。
+// 出口标识必须与客户端真实走向一致，否则界面徽标会说谎。
+func TestIPQueryClient(t *testing.T) {
+	orig := systemProxyForURL
+	defer func() { systemProxyForURL = orig }()
+
+	appProxy := model.ProxyConfig{Enabled: true, Type: "http", Host: "127.0.0.1", Port: "7890"}
+	noProxy := model.ProxyConfig{}
+
+	// 1) 应用内代理优先：不得再去读系统代理
+	systemProxyForURL = func(string) *url.URL {
+		t.Fatal("应用内代理启用时不应读取系统代理")
+		return nil
+	}
+	client, egress := ipQueryClient(appProxy)
+	if egress != EgressAppProxy {
+		t.Fatalf("app 代理启用时 egress = %q, want %q", egress, EgressAppProxy)
+	}
+	if got := transportProxy(t, client); got != "127.0.0.1:7890" {
+		t.Fatalf("app 代理地址 = %q, want 127.0.0.1:7890", got)
+	}
+
+	// 2) 应用代理未启用 → 跟随系统代理
+	systemProxyForURL = func(string) *url.URL {
+		return &url.URL{Scheme: "http", Host: "127.0.0.1:7897"}
+	}
+	client, egress = ipQueryClient(noProxy)
+	if egress != EgressSystemProxy {
+		t.Fatalf("系统代理可用时 egress = %q, want %q", egress, EgressSystemProxy)
+	}
+	if got := transportProxy(t, client); got != "127.0.0.1:7897" {
+		t.Fatalf("系统代理地址 = %q, want 127.0.0.1:7897", got)
+	}
+
+	// 3) 都没有 → 直连（Transport.Proxy 必须是 nil，不能回退环境变量）
+	systemProxyForURL = func(string) *url.URL { return nil }
+	client, egress = ipQueryClient(noProxy)
+	if egress != EgressDirect {
+		t.Fatalf("无代理时 egress = %q, want %q", egress, EgressDirect)
+	}
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("直连 Transport 类型 = %T, want *http.Transport", client.Transport)
+	}
+	if tr.Proxy != nil {
+		t.Fatal("直连时 Proxy 必须为 nil")
+	}
+}
+
+// transportProxy 取客户端对 ipQueryURL 实际会使用的代理主机。
+func transportProxy(t *testing.T, c *http.Client) string {
+	t.Helper()
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok || tr.Proxy == nil {
+		t.Fatalf("Transport = %T, Proxy = %v; want *http.Transport with Proxy", c.Transport, tr)
+	}
+	req, err := http.NewRequest(http.MethodGet, ipQueryURL, nil)
+	if err != nil {
+		t.Fatalf("构造请求: %v", err)
+	}
+	u, err := tr.Proxy(req)
+	if err != nil {
+		t.Fatalf("解析代理: %v", err)
+	}
+	if u == nil {
+		return ""
+	}
+	return u.Host
+}
+
 // TestWebcheckClientFor 测速 / IP 查询的出口跟随设置内的代理开关：
 // 未启用 = 直连（Transport.Proxy 显式 nil，系统环境变量代理也不读）；
 // 启用 = 走 proxy.Func，请求经该代理转发，命中绕过列表的目标仍直连。

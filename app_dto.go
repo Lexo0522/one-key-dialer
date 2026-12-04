@@ -36,7 +36,34 @@ type AppState struct {
 	Lang             string                 `json:"lang"`
 	DataDir          string                 `json:"dataDir"`
 	UpdatesDir       string                 `json:"updatesDir"`
+	// Traffic 流量统计快照：UI 进程是按窗口生命周期存亡的（关窗即退出、
+	// 再次打开是新进程），会话累计 / 峰值 / 10 分钟采样必须由代理进程
+	// 持有并在首帧回灌，否则每次打开窗口统计都会从零开始，与托盘
+	// tooltip 的累计值互相矛盾。
+	Traffic TrafficDTO `json:"traffic"`
 }
+
+// TrafficSampleDTO 一次速率采样点（速率为 B/s，不是累计字节）。
+type TrafficSampleDTO struct {
+	T    int64 `json:"t"`    // 采样时刻，Unix 毫秒
+	Down int64 `json:"down"` // 下行 B/s
+	Up   int64 `json:"up"`   // 上行 B/s
+}
+
+// TrafficDTO 流量统计快照。
+type TrafficDTO struct {
+	SessionDown int64              `json:"sessionDown"` // 本次连接累计下行字节
+	SessionUp   int64              `json:"sessionUp"`   // 本次连接累计上行字节
+	PeakDown    int64              `json:"peakDown"`    // 本次连接下行峰值 B/s
+	PeakUp      int64              `json:"peakUp"`      // 本次连接上行峰值 B/s
+	Samples     []TrafficSampleDTO `json:"samples"`     // 近 10 分钟滚动窗口，升序
+}
+
+// 流量窗口参数与前端 store.js 的 SNIFF_WINDOW_MS / SNIFF_MAX_POINTS 保持一致。
+const (
+	trafficWindowMs   = 10 * 60 * 1000
+	trafficMaxSamples = 620
+)
 
 // StatusPayload 连接状态事件负载。
 // SysOnline 表示系统已联网（非本应用拨号，任意出口：网口直连 / WiFi / VPN），
@@ -49,9 +76,15 @@ type StatusPayload struct {
 }
 
 // SpeedPayload 速率事件负载。
+// Session* / Peak* 是代理进程持有的权威累计值：UI 用它们直接覆盖本地状态，
+// 而不是按事件自增（关窗再开、采样间隔抖动都不会让统计失真）。
 type SpeedPayload struct {
-	Down int64 `json:"down"`
-	Up   int64 `json:"up"`
+	Down        int64 `json:"down"`
+	Up          int64 `json:"up"`
+	SessionDown int64 `json:"sessionDown"`
+	SessionUp   int64 `json:"sessionUp"`
+	PeakDown    int64 `json:"peakDown"`
+	PeakUp      int64 `json:"peakUp"`
 }
 
 // LangPayload 界面语言状态：生效语言 / 系统语言 / 是否跟随系统。
@@ -106,8 +139,9 @@ type SiteLatencyDTO struct {
 }
 
 // IPInfoDTO 公网出口 IP 与归属信息。
-// 代理未启用时直连查询（显示拨号线路出口）；启用后经代理出口查询，
-// ViaProxy 回显本次数据的出口形态（供界面标识）。
+// 出口口径（逐级回退）：应用内代理 → 系统代理（固定代理 / PAC）→ 直连；
+// 测速不跟随系统代理。Egress 回显本次查询实际走的出口，界面据此标识，
+// 不能把「应用代理开关」当成「系统当前出口」。
 type IPInfoDTO struct {
 	Ip         string `json:"ip"`
 	Country    string `json:"country"`
@@ -117,7 +151,10 @@ type IPInfoDTO struct {
 	As         string `json:"as"`
 	Timezone   string `json:"timezone"`
 	LocalIp    string `json:"localIp"`
-	ViaProxy   bool   `json:"viaProxy"`
+	// ViaProxy 兼容字段，等价于 Egress != direct。
+	ViaProxy bool `json:"viaProxy"`
+	// Egress 出口标识：direct | app-proxy | system-proxy。
+	Egress string `json:"egress"`
 }
 
 // UpdatePayload 更新流程事件负载。

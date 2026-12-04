@@ -406,7 +406,8 @@ func (u *UIApp) SiteLatencyCheck(urls []string) []SiteLatencyDTO {
 	return out
 }
 
-// GetIPInfo 查询公网出口 IP 与归属信息（直连，约 1-8 秒）。
+// GetIPInfo 查询公网出口 IP 与归属信息（约 1-8 秒；系统代理为 PAC 时
+// 需先由 WinHTTP 下载并执行脚本，最坏约 15 秒，仍在 20 秒管道超时内）。
 func (u *UIApp) GetIPInfo() IPInfoDTO {
 	var out IPInfoDTO
 	if err := u.callInto("GetIPInfo", &out); err != nil {

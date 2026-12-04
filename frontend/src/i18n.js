@@ -96,7 +96,8 @@ const zh = {
   'home.card.upTraffic': '上传流量',
   'home.card.downTraffic': '下载流量',
   'home.card.peak': '峰值',
-  'home.card.session': '本次嗅探累计',
+  // 会话累计由后端（代理进程）持有，与托盘 tooltip 同源，暂停嗅探也继续统计
+  'home.card.session': '本次连接累计',
   'home.card.waiting': '未开始嗅探',
 
   // 首页 · 网站测速（Clash Verge 同款卡片）：不自动测；点 + 弹窗新增，
@@ -131,8 +132,10 @@ const zh = {
   'home.ip.timezone': '时区',
   'home.ip.unset': '未获取',
   'home.ip.copyHint': '点击复制',
-  'home.ip.viaProxy': '经代理',
-  'home.ip.direct': '直连',
+  'home.ip.viaProxy': '经应用代理',
+  'home.ip.viaSystem': '经系统代理',
+  'home.ip.direct': '直连查询',
+  'home.ip.egressTip': '本次查询实际使用的出口：应用代理 / 系统代理（含 PAC）/ 直连',
 
   // 灵动岛 Toast（拨号 Promise 回调的兜底文案，正文以后端事件为准）
   'toast.dial.success': '连接成功',
@@ -192,7 +195,7 @@ const zh = {
   'settings.noInternet.enabled': '无外网自动断开已开启',
   'settings.noInternet.disabled': '无外网自动断开已关闭',
   'settings.sniffing': '流量嗅探',
-  'settings.sniffing.hint': '开启后首页与侧栏绘制近 10 分钟流量曲线并统计本次会话流量',
+  'settings.sniffing.hint': '开启后首页与侧栏绘制近 10 分钟流量曲线；本次连接累计流量始终统计',
   'settings.reconnect': '断网自动重连',
   'settings.reconnect.hint': '掉线后按检测间隔尝试重新拨号',
   'settings.interval': '检测间隔',
@@ -446,8 +449,10 @@ const en = {
   'home.ip.timezone': 'Timezone',
   'home.ip.unset': 'N/A',
   'home.ip.copyHint': 'Click to copy',
-  'home.ip.viaProxy': 'via proxy',
+  'home.ip.viaProxy': 'via app proxy',
+  'home.ip.viaSystem': 'via system proxy',
   'home.ip.direct': 'direct',
+  'home.ip.egressTip': 'Egress actually used by this query: app proxy / system proxy (incl. PAC) / direct',
 
   // Island toast (fallback copy for the dial promise callback; body comes from backend events)
   'toast.dial.success': 'Connected',
@@ -505,7 +510,7 @@ const en = {
   'settings.noInternet.enabled': 'Auto hang-up without Internet enabled',
   'settings.noInternet.disabled': 'Auto hang-up without Internet disabled',
   'settings.sniffing': 'Traffic sniffing',
-  'settings.sniffing.hint': 'Draws the 10-minute traffic curve on Home and the sidebar, and tracks session traffic',
+  'settings.sniffing.hint': 'Draws the 10-minute traffic curve on Home and the sidebar; session totals are always tracked',
   'settings.reconnect': 'Auto reconnect',
   'settings.reconnect.hint': 'Redial at the check interval after disconnect',
   'settings.interval': 'Interval',

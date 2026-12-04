@@ -444,6 +444,7 @@ const mockApi = {
       as: 'AS4134',
       timezone: 'Asia/Shanghai',
       viaProxy: false,
+      egress: 'direct',
       localIp: '10.16.8.66'
     }
   },
