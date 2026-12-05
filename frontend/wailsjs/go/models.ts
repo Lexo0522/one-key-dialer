@@ -1,47 +1,32 @@
 export namespace main {
-
-	export class BroadbandCredentialDTO {
-	    username: string;
-	    hasPassword: boolean;
-
+	
+	export class QualityDTO {
+	    latencyMs: number;
+	    jitterMs: number;
+	    lossPct: number;
+	    source: string;
+	
 	    static createFrom(source: any = {}) {
-	        return new BroadbandCredentialDTO(source);
+	        return new QualityDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.username = source["username"];
-	        this.hasPassword = source["hasPassword"];
+	        this.latencyMs = source["latencyMs"];
+	        this.jitterMs = source["jitterMs"];
+	        this.lossPct = source["lossPct"];
+	        this.source = source["source"];
 	    }
 	}
-	export class QualityDTO {
-    latencyMs: number;
-    jitterMs: number;
-    lossPct: number;
-    source: string;
-
-    static createFrom(source: any = {}) {
-        return new QualityDTO(source);
-    }
-
-    constructor(source: any = {}) {
-        if ('string' === typeof source) source = JSON.parse(source);
-        this.latencyMs = source["latencyMs"];
-        this.jitterMs = source["jitterMs"];
-        this.lossPct = source["lossPct"];
-        this.source = source["source"];
-    }
-}
-
-export class TrafficSampleDTO {
+	export class TrafficSampleDTO {
 	    t: number;
 	    down: number;
 	    up: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new TrafficSampleDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.t = source["t"];
@@ -55,11 +40,11 @@ export class TrafficSampleDTO {
 	    peakDown: number;
 	    peakUp: number;
 	    samples: TrafficSampleDTO[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new TrafficDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.sessionDown = source["sessionDown"];
@@ -68,63 +53,7 @@ export class TrafficSampleDTO {
 	        this.peakUp = source["peakUp"];
 	        this.samples = this.convertValues(source["samples"], TrafficSampleDTO);
 	    }
-
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class AppState {
-	    version: string;
-	    displayVersion: string;
-	    settings: model.Settings;
-	    broadband: BroadbandCredentialDTO;
-	    online: boolean;
-	    sysOnline: boolean;
-	    logs: service.LogLine[];
-	    autoStartEnabled: boolean;
-	    theme: string;
-	    lang: string;
-	    dataDir: string;
-	    updatesDir: string;
-	    traffic: TrafficDTO;
-	    quality: QualityDTO;
-
-	    static createFrom(source: any = {}) {
-	        return new AppState(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.version = source["version"];
-	        this.displayVersion = source["displayVersion"];
-	        this.settings = this.convertValues(source["settings"], model.Settings);
-	        this.broadband = this.convertValues(source["broadband"], BroadbandCredentialDTO);
-	        this.online = source["online"];
-	        this.sysOnline = source["sysOnline"];
-	        this.logs = this.convertValues(source["logs"], service.LogLine);
-	        this.autoStartEnabled = source["autoStartEnabled"];
-	        this.theme = source["theme"];
-	        this.lang = source["lang"];
-	        this.quality = this.convertValues(source["quality"], QualityDTO);
-	        this.dataDir = source["dataDir"];
-	        this.updatesDir = source["updatesDir"];
-	        this.traffic = this.convertValues(source["traffic"], TrafficDTO);
-	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -143,18 +72,88 @@ export class TrafficSampleDTO {
 		    return a;
 		}
 	}
-
+	export class BroadbandCredentialDTO {
+	    username: string;
+	    hasPassword: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BroadbandCredentialDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.username = source["username"];
+	        this.hasPassword = source["hasPassword"];
+	    }
+	}
+	export class AppState {
+	    version: string;
+	    displayVersion: string;
+	    settings: model.Settings;
+	    broadband: BroadbandCredentialDTO;
+	    online: boolean;
+	    sysOnline: boolean;
+	    logs: service.LogLine[];
+	    autoStartEnabled: boolean;
+	    theme: string;
+	    lang: string;
+	    dataDir: string;
+	    updatesDir: string;
+	    traffic: TrafficDTO;
+	    quality: QualityDTO;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.displayVersion = source["displayVersion"];
+	        this.settings = this.convertValues(source["settings"], model.Settings);
+	        this.broadband = this.convertValues(source["broadband"], BroadbandCredentialDTO);
+	        this.online = source["online"];
+	        this.sysOnline = source["sysOnline"];
+	        this.logs = this.convertValues(source["logs"], service.LogLine);
+	        this.autoStartEnabled = source["autoStartEnabled"];
+	        this.theme = source["theme"];
+	        this.lang = source["lang"];
+	        this.dataDir = source["dataDir"];
+	        this.updatesDir = source["updatesDir"];
+	        this.traffic = this.convertValues(source["traffic"], TrafficDTO);
+	        this.quality = this.convertValues(source["quality"], QualityDTO);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class DeviceOption {
 	    port: string;
 	    device: string;
 	    existing: boolean;
 	    default: boolean;
 	    current: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DeviceOption(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.port = source["port"];
@@ -168,11 +167,11 @@ export class TrafficSampleDTO {
 	    descr: string;
 	    up: boolean;
 	    speedMbps: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new EthLinkDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.descr = source["descr"];
@@ -191,11 +190,11 @@ export class TrafficSampleDTO {
 	    localIp: string;
 	    viaProxy: boolean;
 	    egress: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new IPInfoDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ip = source["ip"];
@@ -214,11 +213,11 @@ export class TrafficSampleDTO {
 	    lang: string;
 	    system: string;
 	    auto: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new LangPayload(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.lang = source["lang"];
@@ -229,11 +228,11 @@ export class TrafficSampleDTO {
 	export class PortalCredentialDTO {
 	    username: string;
 	    hasPassword: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PortalCredentialDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.username = source["username"];
@@ -243,11 +242,11 @@ export class TrafficSampleDTO {
 	export class PortalTestResult {
 	    ok: boolean;
 	    detail: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PortalTestResult(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ok = source["ok"];
@@ -264,11 +263,11 @@ export class TrafficSampleDTO {
 	    bytesDown: number;
 	    errTotal: number;
 	    durationSec: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PppStatsDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
@@ -285,31 +284,34 @@ export class TrafficSampleDTO {
 	export class ProxyCredentialDTO {
 	    username: string;
 	    hasPassword: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ProxyCredentialDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.username = source["username"];
 	        this.hasPassword = source["hasPassword"];
 	    }
 	}
+	
 	export class SiteLatencyDTO {
 	    url: string;
 	    latencyMs: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new SiteLatencyDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.url = source["url"];
 	        this.latencyMs = source["latencyMs"];
 	    }
 	}
+	
+	
 	export class WifiNetworkDTO {
 	    ssid: string;
 	    signalQuality: number;
@@ -317,11 +319,11 @@ export class TrafficSampleDTO {
 	    connected: boolean;
 	    hasProfile: boolean;
 	    auth: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WifiNetworkDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ssid = source["ssid"];
@@ -341,11 +343,11 @@ export class TrafficSampleDTO {
 	    busy: boolean;
 	    autoConnect: boolean;
 	    preferredSsid: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WifiStatusDTO(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
@@ -362,16 +364,16 @@ export class TrafficSampleDTO {
 }
 
 export namespace model {
-
+	
 	export class SpeedSite {
 	    name: string;
 	    url: string;
 	    icon: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new SpeedSite(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -407,11 +409,11 @@ export namespace model {
 	    portalSuccessHint: string;
 	    portalPreset: string;
 	    speedSites: SpeedSite[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.intervalSeconds = source["intervalSeconds"];
@@ -442,7 +444,7 @@ export namespace model {
 	        this.portalPreset = source["portalPreset"];
 	        this.speedSites = this.convertValues(source["speedSites"], SpeedSite);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -465,16 +467,16 @@ export namespace model {
 }
 
 export namespace service {
-
+	
 	export class LogLine {
 	    time: string;
 	    level: string;
 	    message: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new LogLine(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.time = source["time"];
