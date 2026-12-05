@@ -57,9 +57,10 @@
 
     <UpdateDialog v-if="state.update.visible" @close="state.update.visible = false"/>
 
-    <!-- 灵动岛 Toast：顶部居中小圆角胶囊堆叠排队，hover 暂停倒计时 -->
+    <!-- 灵动岛 Toast：默认落在右下角，避免遮住页头的状态与在线时长；
+         鼠标悬停时堆叠胶囊向上展开，hover 暂停倒计时 -->
     <GooeyToaster
-      position="top-center"
+      position="bottom-right"
       :theme="state.theme"
       :duration="TOAST_DURATION"
       :gap="10"
@@ -143,6 +144,10 @@ onMounted(async () => {
   box-shadow: var(--c-sidebar-shadow);
   padding: 16px 10px 12px;
   z-index: 10;
+  /* 侧栏自身的宽度也是断点依据：内部元素（导航标签、连接状态、迷你流量图）
+     是否放得下，取决于侧栏有多宽，而不是窗口有多宽。 */
+  container-type: inline-size;
+  container-name: sidebar;
 }
 
 .brand {
@@ -395,17 +400,31 @@ onMounted(async () => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  /* 断点的判定基准：各页面的挤压与否取决于「内容区」宽度，而不是窗口宽度。
+     侧栏 208px 会随窗口收窄到 56px，用视口宽度做断点会在 980 这类中间尺寸上
+     误判（内容区明明够宽，却按窗口宽度收成单列）。这里把主内容区声明为
+     尺寸容器，页面内的 @container main (...) 直接按可用宽度生效。
+     容器查询需 WebView2 / Chromium 105+（Vite 压缩后会输出 width<= 范围语法，
+     对应 Chromium 111+）；WebView2 为常青运行时，满足前提。 */
+  container-type: inline-size;
+  container-name: main;
 }
 
-/* 窗口较窄时侧栏收敛为纯图标栏，把宽度让给主内容区，
-   避免主区被固定 208px 侧栏挤到无法正常展示 */
+/* 侧栏收缩为图标栏。这一步只能由外层（窗口）决定：宽度规则本身就在设置
+   侧栏宽度，它无法反过来据自己的宽度改变自己。所以这里只保留「改宽度」，
+   图标栏内部的排版全部交给下面基于侧栏容器的查询。 */
 @media (max-width: 720px) {
   .sidebar {
-    width: 56px;
-    flex-basis: 56px;
+    width: var(--sidebar-w-rail);
+    flex-basis: var(--sidebar-w-rail);
     padding: 16px 8px 12px;
   }
+}
 
+/* 图标栏的内部重排按「侧栏自己的宽度」判定：只要它真的只有图标那么宽，
+   标签、品牌名、状态文字就收起。这样侧栏将来若改成可拖拽或流式宽度，
+   这里不需要跟着改口径。 */
+@container sidebar (max-width: 120px) {
   .brand {
     justify-content: center;
     padding: 0 0 14px;
@@ -430,19 +449,15 @@ onMounted(async () => {
     justify-content: center;
   }
 
+  /* 图标栏下连接状态只留圆点、版本号隐藏，更新按钮独占一行并居中 */
   .conn span:last-child,
   .ver {
     display: none;
   }
 
-  /* 图标栏下版本号隐藏，更新按钮独占一行并居中 */
   .ver-row {
     justify-content: center;
     padding: 4px 0 0;
-  }
-
-  .ver-row .ver {
-    display: none;
   }
 }
 </style>

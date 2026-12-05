@@ -1,19 +1,14 @@
 <template>
   <div class="page wifi">
-    <div class="page-head">
-      <div class="page-title">
-        <i class="fas fa-wifi"></i>{{ t('wifi.title') }}
-      </div>
-    </div>
+    <PageHeader :title="t('wifi.title')" icon="fas fa-wifi"/>
 
     <div class="wifi-grid">
       <!-- 左列：状态 + 网络列表 -->
       <div class="col">
         <!-- 当前状态 -->
-        <section class="card wifi-card">
-          <div class="card-title"><i class="fas fa-signal"></i>{{ t('wifi.title') }}</div>
+        <SectionCard class="wifi-card" :title="t('wifi.group.status')" icon="fas fa-signal">
           <div v-if="!available" class="hint warn-hint">
-            <i class="fas fa-triangle-exclamation"></i>{{ t('wifi.status.unavailable') }}
+            <i class="fas fa-exclamation-triangle"></i>{{ t('wifi.status.unavailable') }}
           </div>
           <template v-else>
             <div class="status-line">
@@ -29,16 +24,16 @@
               </button>
             </div>
           </template>
-        </section>
+        </SectionCard>
 
         <!-- 网络列表 -->
-        <section class="card wifi-card grow">
-          <div class="card-title list-title">
-            <span><i class="fas fa-tower-broadcast"></i>{{ t('wifi.group.network') }}</span>
-            <button class="btn icon-btn" :disabled="scanBusy || !available" :title="t('wifi.scan')" @click="onRefresh">
-              <span class="refresh-icon" :class="{ spinning: scanBusy }" aria-hidden="true">⟳</span>
+        <SectionCard class="wifi-card grow" :title="t('wifi.group.network')" icon="fas fa-broadcast-tower">
+          <template #actions>
+            <button class="btn icon-btn" :disabled="scanBusy || !available" :title="t('wifi.scan')"
+                    :aria-label="t('wifi.scan')" @click="onRefresh">
+              <i class="fas fa-sync-alt" :class="{ spinning: scanBusy }" aria-hidden="true"></i>
             </button>
-          </div>
+          </template>
 
           <div v-if="available" class="net-list">
             <div v-if="!networks.length" class="hint">{{ t('wifi.scan.empty') }}</div>
@@ -50,7 +45,7 @@
                 </span>
                 <span class="net-ssid">{{ n.ssid }}</span>
                 <span v-if="n.connected" class="badge on">{{ t('wifi.status.connected') }}</span>
-                <span class="badge" v-else>{{ n.auth === 'Open' ? t('wifi.authOpen') : n.auth }}</span>
+                <span class="badge" v-else>{{ authLabel(n.auth) }}</span>
                 <button class="btn sm" :disabled="busy" @click.stop="onConnect(n)">
                   <i v-if="isConnectingTo(n.ssid)" class="fas fa-circle-notch fa-spin"></i>
                   {{ t('wifi.connect') }}
@@ -64,13 +59,12 @@
             </div>
             <div class="hint pw-hint">{{ t('wifi.pwHint') }}</div>
           </div>
-        </section>
+        </SectionCard>
       </div>
 
       <!-- 右列：自动连接 + 门户自动认证 -->
       <div class="col">
-        <section class="card wifi-card">
-          <div class="card-title"><i class="fas fa-rotate"></i>{{ t('wifi.group.autoConnect') }}</div>
+        <SectionCard class="wifi-card" :title="t('wifi.group.autoConnect')" icon="fas fa-sync">
           <div class="switch-row">
             <label class="label">
               <span class="t">{{ t('wifi.autoConnect.enable') }}</span>
@@ -85,11 +79,9 @@
               <option v-for="n in preferredOptions" :key="n" :value="n">{{ n }}</option>
             </select>
           </div>
-        </section>
+        </SectionCard>
 
-        <section class="card wifi-card grow">
-          <div class="card-title"><i class="fas fa-user-shield"></i>{{ t('wifi.group.auth') }}</div>
-
+        <SectionCard class="wifi-card grow" :title="t('wifi.group.auth')" icon="fas fa-user-shield">
           <div class="switch-row">
             <label class="label">
               <span class="t">{{ t('wifi.auth.enable') }}</span>
@@ -162,8 +154,8 @@
             <div class="test-title">{{ testResult.ok ? t('wifi.auth.testOk') : t('wifi.auth.testFail') }}</div>
             <pre class="test-detail">{{ testResult.detail }}</pre>
           </div>
-          <div class="hint howto"><i class="fas fa-circle-info"></i>{{ t('wifi.auth.howTo') }}</div>
-        </section>
+          <div class="hint howto"><i class="fas fa-info-circle" aria-hidden="true"></i>{{ t('wifi.auth.howTo') }}</div>
+        </SectionCard>
       </div>
     </div>
   </div>
@@ -176,8 +168,10 @@ import {
   loadPortalCredential, savePortalCredential, testPortalAuth, showToast
 } from '../store'
 import { t } from '../i18n'
+import PageHeader from './ui/PageHeader.vue'
+import SectionCard from './ui/SectionCard.vue'
 import { PORTAL_PRESETS, getPreset } from '../portalPresets'
-import { wifiPhaseView } from '../wifiStatus'
+import { wifiAuthKind, wifiPhaseView } from '../wifiStatus'
 
 // ------------------------------------------------------------ WiFi 状态 ----
 
@@ -199,6 +193,13 @@ const phaseClass = computed(() => ({
   on: status.value.connected,
   trying: phase.value.trying
 }))
+
+/** 认证方式展示：已知协议翻成「WPA2-个人版」这类文案，
+ *  未知值（后端兜底的 0x… 码）原样保留，排障时需要它。 */
+function authLabel(auth) {
+  const kind = wifiAuthKind(auth)
+  return kind ? t(`wifi.auth.kind.${kind}`) : auth
+}
 
 /** 点击行展开密码输入；开放网络直接连。 */
 const expanded = ref('')
@@ -407,25 +408,6 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: 0 0 auto;
-}
-
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 800;
-}
-
-.page-title i {
-  color: var(--c-info);
-}
-
 .wifi-grid {
   flex: 1;
   min-height: 0;
@@ -453,15 +435,6 @@ onMounted(async () => {
 
 .wifi-card.grow {
   flex: 1;
-}
-
-.wifi-card > .card-title {
-  padding-bottom: 8px;
-  margin-bottom: 2px;
-  border-bottom: 1px dashed var(--c-table-grid);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .warn-hint {
@@ -512,28 +485,33 @@ onMounted(async () => {
   gap: 8px;
 }
 
+/* 卡片头里的图标按钮：无边框，与首页的刷新按钮一致；文字字形「⟳」
+   换成 Font Awesome 图标，避免与其余图标的字重和基线不一致。 */
 .icon-btn {
   width: 30px;
   height: 26px;
   padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
 }
 
-.refresh-icon {
-  display: inline-block;
-  font-family: Arial, sans-serif;
-  font-size: 20px;
-  line-height: 1;
-  transform: translateY(-1px);
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface-muted);
+  color: var(--accent);
+  border-color: transparent;
 }
 
-.refresh-icon.spinning {
-  animation: refresh-rotate .8s linear infinite;
+.icon-btn i {
+  font-size: var(--text-sm);
 }
 
-@keyframes refresh-rotate {
-  to {
-    transform: translateY(-1px) rotate(360deg);
-  }
+.icon-btn .spinning {
+  animation: wifi-spin .9s linear infinite;
+}
+
+@keyframes wifi-spin {
+  to { transform: rotate(360deg); }
 }
 
 .net-list {
@@ -705,7 +683,9 @@ onMounted(async () => {
   margin-top: 6px;
 }
 
-@media (max-width: 980px) {
+/* 内容区不足 720px（≈ 窗口 928px）时收成单列：两列的最小可用宽度
+   约为「列表 400 + 表单 300 + 间距」。默认窗口下内容区 832px，保持两列。 */
+@container main (max-width: 720px) {
   .wifi-grid {
     grid-template-columns: minmax(0, 1fr);
   }

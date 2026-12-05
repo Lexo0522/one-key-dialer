@@ -19,6 +19,7 @@ const zh = {
 
   // WiFi
   'wifi.title': 'WiFi',
+  'wifi.group.status': '连接状态',
   'wifi.group.network': '无线网络',
   'wifi.group.autoConnect': '自动连接',
   'wifi.group.auth': '门户自动认证',
@@ -38,7 +39,14 @@ const zh = {
   'wifi.pwHint': '已保存的密码留空即沿用；连接成功后密码加密保存，供自动连接使用',
   'wifi.connecting': '连接中…',
   'wifi.connectFail': '连接失败，请检查密码后重试',
-  'wifi.authOpen': '开放网络',
+  // 认证方式：后端下发 Open / WEP / WPA-PSK / WPA2-PSK / WPA3-SAE / 802.1X，
+  // 按 Windows 的「个人版 / 企业」习惯翻译，协议名不直接给用户看。
+  'wifi.auth.kind.open': '开放网络',
+  'wifi.auth.kind.wep': 'WEP',
+  'wifi.auth.kind.wpa': 'WPA-个人版',
+  'wifi.auth.kind.wpa2': 'WPA2-个人版',
+  'wifi.auth.kind.wpa3': 'WPA3-个人版',
+  'wifi.auth.kind.enterprise': '802.1X 企业认证',
   'wifi.autoConnect.enable': '自动连接首选 WiFi',
   'wifi.autoConnect.enableHint': '开机或断开后由后台自动连接，无需打开窗口',
   'wifi.autoConnect.preferred': '首选网络',
@@ -74,6 +82,7 @@ const zh = {
   'wifi.auth.howTo': '配置方法：浏览器 F12 抓一次登录请求，把登录 URL/请求体复制到上方模板即可',
 
   // 首页
+  'home.title': '概览',
   'home.status.connected': '已连接',
   'home.status.disconnected': '未连接',
   'home.dial.connect': '连接宽带',
@@ -88,7 +97,8 @@ const zh = {
   'home.chart.rangeMinutes': '{0} 分钟',
   'home.chart.styleSmooth': '平滑',
   'home.chart.styleLinear': '直线',
-  'home.chart.diagnostics': '数据点 {0} · FPS {1}',
+  'home.chart.rangeTip': '切换时间范围：1 / 5 / 10 分钟',
+  'home.chart.styleTip': '切换曲线样式：平滑 / 直线',
   'home.chart.empty': '等待连接，开始统计流量',
   'home.quality.chip': '{0}ms · 抖动 {1}ms · 丢包 {2}%',
   'home.quality.tip': '近 1 分钟窗口的往返时延、抖动与丢包；ICMP 被网络拦截时自动改用拨号对端或 HTTP 探测',
@@ -221,7 +231,8 @@ const zh = {
   'settings.proxy.urlHint': '支持 http://、https://、socks5://；例如 socks5://host:1080 或 http://user:pass@127.0.0.1:7890。密码会加密保存并以掩码回显；删除 @ 前的账号密码即可清除认证。',
   'settings.proxy.urlInvalid': '代理 URL 格式无效；请检查协议、主机、端口和账号密码',
   'settings.proxy.saved': '代理地址已保存',
-  'settings.proxy.bypass': '绕过（分号或逗号分隔）',
+  'settings.proxy.bypass': '绕过列表',
+  'settings.proxy.bypassTip': '多个条目用分号或逗号分隔，例如 localhost;192.168.*',
   'settings.proxy.passwordRequired': '请重新输入完整的代理账号和密码',
   'settings.proxy.credentialLoadFail': '读取代理认证凭据失败',
   'settings.proxy.credentialSaveFail': '保存代理认证凭据失败',
@@ -292,6 +303,7 @@ const zh = {
   'broadband.diag.run': '开始诊断',
   'broadband.diag.running': '诊断中…',
   'broadband.diag.busy': '已有诊断在运行，请稍候',
+  'broadband.diag.emptyTitle': '尚未运行诊断',
   'broadband.diag.summaryOk': '未发现问题',
   'broadband.diag.summaryFail': '发现以下问题',
 
@@ -341,6 +353,7 @@ const en = {
 
   // WiFi
   'wifi.title': 'WiFi',
+  'wifi.group.status': 'Connection',
   'wifi.group.network': 'Wireless Networks',
   'wifi.group.autoConnect': 'Auto-Connect',
   'wifi.group.auth': 'Portal Auto-Auth',
@@ -360,7 +373,12 @@ const en = {
   'wifi.pwHint': 'Leave blank to reuse the saved password; passwords are encrypted after connecting for auto-connect',
   'wifi.connecting': 'Connecting…',
   'wifi.connectFail': 'Connection failed, check the password and retry',
-  'wifi.authOpen': 'Open network',
+  'wifi.auth.kind.open': 'Open network',
+  'wifi.auth.kind.wep': 'WEP',
+  'wifi.auth.kind.wpa': 'WPA Personal',
+  'wifi.auth.kind.wpa2': 'WPA2 Personal',
+  'wifi.auth.kind.wpa3': 'WPA3 Personal',
+  'wifi.auth.kind.enterprise': '802.1X Enterprise',
   'wifi.autoConnect.enable': 'Auto-connect preferred WiFi',
   'wifi.autoConnect.enableHint': 'Runs in the background at boot or after disconnect, no window needed',
   'wifi.autoConnect.preferred': 'Preferred network',
@@ -395,6 +413,7 @@ const en = {
   'wifi.auth.saveFail': 'Save failed',
   'wifi.auth.howTo': 'How to configure: capture one login request via browser F12, then copy the URL/body into the templates above',
 
+  'home.title': 'Overview',
   'home.status.connected': 'Connected',
   'home.status.disconnected': 'Disconnected',
   'home.dial.connect': 'Connect',
@@ -409,7 +428,8 @@ const en = {
   'home.chart.rangeMinutes': '{0} min',
   'home.chart.styleSmooth': 'Smooth',
   'home.chart.styleLinear': 'Linear',
-  'home.chart.diagnostics': '{0} pts · FPS {1}',
+  'home.chart.rangeTip': 'Switch time range: 1 / 5 / 10 minutes',
+  'home.chart.styleTip': 'Switch curve style: smooth / linear',
   'home.chart.empty': 'Connect to start traffic statistics',
   'home.quality.chip': '{0}ms · jitter {1}ms · loss {2}%',
   'home.quality.tip': 'Round-trip latency, jitter and loss over the last minute; falls back to the PPP peer or an HTTP probe when ICMP is blocked',
@@ -540,7 +560,8 @@ const en = {
   'settings.proxy.urlHint': 'Supports http://, https:// and socks5://; for example, socks5://host:1080 or http://user:pass@127.0.0.1:7890. Passwords are encrypted and shown as a mask; remove the credentials before @ to clear them.',
   'settings.proxy.urlInvalid': 'Invalid proxy URL; check the protocol, host, port, and credentials',
   'settings.proxy.saved': 'Proxy address saved',
-  'settings.proxy.bypass': 'Bypass',
+  'settings.proxy.bypass': 'Bypass list',
+  'settings.proxy.bypassTip': 'Separate entries with a semicolon or comma, e.g. localhost;192.168.*',
   'settings.proxy.passwordRequired': 'Re-enter the complete proxy username and password',
   'settings.proxy.credentialLoadFail': 'Failed to load proxy credentials',
   'settings.proxy.credentialSaveFail': 'Failed to save proxy credentials',
@@ -611,6 +632,7 @@ const en = {
   'broadband.diag.run': 'Start diagnostics',
   'broadband.diag.running': 'Running…',
   'broadband.diag.busy': 'Diagnostics already running',
+  'broadband.diag.emptyTitle': 'Diagnostics not run yet',
   'broadband.diag.summaryOk': 'No problems found',
   'broadband.diag.summaryFail': 'Issues found below',
 

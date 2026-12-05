@@ -1,143 +1,143 @@
 <template>
   <div class="page settings">
-    <div class="page-head">
-      <div class="page-title">
-        <i class="fas fa-cog"></i>{{ t('settings.title') }}
-      </div>
-    </div>
+    <PageHeader :title="t('settings.title')" icon="fas fa-cog"/>
 
     <div class="settings-grid">
-      <!-- 基本设置 -->
-      <section class="card settings-card">
-        <div class="card-title"><i class="fas fa-sliders-h"></i>{{ t('settings.group.basic') }}</div>
+      <div class="col">
+        <!-- 基本设置 -->
+        <section class="card settings-card">
+          <div class="card-title"><i class="fas fa-sliders-h"></i>{{ t('settings.group.basic') }}</div>
 
-        <div class="row">
-          <label class="field-label">{{ t('settings.theme') }}</label>
-          <select v-model="themePref" @change="onThemeChange">
-            <option value="system">{{ t('settings.theme.system') }}</option>
-            <option value="light">{{ t('settings.theme.light') }}</option>
-            <option value="dark">{{ t('settings.theme.dark') }}</option>
-          </select>
-        </div>
+          <div class="row">
+            <label class="field-label">{{ t('settings.theme') }}</label>
+            <select v-model="themePref" @change="onThemeChange">
+              <option value="system">{{ t('settings.theme.system') }}</option>
+              <option value="light">{{ t('settings.theme.light') }}</option>
+              <option value="dark">{{ t('settings.theme.dark') }}</option>
+            </select>
+          </div>
 
-        <div class="row">
-          <label class="field-label">{{ t('settings.lang') }}</label>
-          <select v-model="langPref" @change="onLangChange">
-            <option value="">{{ t('settings.lang.system') }}</option>
-            <option value="zh">{{ t('settings.lang.zh') }}</option>
-            <option value="en">{{ t('settings.lang.en') }}</option>
-          </select>
-        </div>
+          <div class="row">
+            <label class="field-label">{{ t('settings.lang') }}</label>
+            <select v-model="langPref" @change="onLangChange">
+              <option value="">{{ t('settings.lang.system') }}</option>
+              <option value="zh">{{ t('settings.lang.zh') }}</option>
+              <option value="en">{{ t('settings.lang.en') }}</option>
+            </select>
+          </div>
 
-        <div class="switch-row">
-          <label class="label">
-            <span class="t">{{ t('settings.autostart') }}</span>
-            <span class="d">{{ t('settings.autostart.hint') }}</span>
-          </label>
-          <span class="switch"><input v-model="autoStart" type="checkbox" @change="onAutoStart"/><span class="track"></span></span>
-        </div>
-        <div class="switch-row">
-          <label class="label">
-            <span class="t">{{ t('settings.startMinimized') }}</span>
-          </label>
-          <span class="switch"><input v-model="startMinimized" type="checkbox" @change="onStartMinimized"/><span class="track"></span></span>
-        </div>
+          <div class="switch-row">
+            <label class="label">
+              <span class="t">{{ t('settings.autostart') }}</span>
+              <span class="d">{{ t('settings.autostart.hint') }}</span>
+            </label>
+            <span class="switch"><input v-model="autoStart" type="checkbox" @change="onAutoStart"/><span class="track"></span></span>
+          </div>
+          <div class="switch-row">
+            <label class="label">
+              <span class="t">{{ t('settings.startMinimized') }}</span>
+            </label>
+            <span class="switch"><input v-model="startMinimized" type="checkbox" @change="onStartMinimized"/><span class="track"></span></span>
+          </div>
 
-        <div class="switch-row">
-          <label class="label">
-            <span class="t">{{ t('settings.sniffing') }}</span>
-            <span class="d">{{ t('settings.sniffing.hint') }}</span>
-          </label>
-          <span class="switch"><input v-model="sniffing" type="checkbox" @change="onSniffing"/><span class="track"></span></span>
-        </div>
+          <div class="switch-row">
+            <label class="label">
+              <span class="t">{{ t('settings.sniffing') }}</span>
+              <span class="d">{{ t('settings.sniffing.hint') }}</span>
+            </label>
+            <span class="switch"><input v-model="sniffing" type="checkbox" @change="onSniffing"/><span class="track"></span></span>
+          </div>
 
-        <div class="switch-row">
-          <label class="label">
-            <span class="t">{{ t('settings.reconnect') }}</span>
-            <span class="d">{{ t('settings.reconnect.hint') }}</span>
-          </label>
-          <span class="switch"><input v-model="autoReconnect" type="checkbox" @change="pushReconnect"/><span class="track"></span></span>
-        </div>
-        <div class="row">
-          <label class="field-label">{{ t('settings.interval') }}</label>
-          <input v-model.number="intervalSeconds" type="number" min="5" max="3600" step="5" @change="pushInterval"/>
-          <span class="hint">{{ t('settings.interval.unit') }}</span>
-        </div>
+          <div class="switch-row">
+            <label class="label">
+              <span class="t">{{ t('settings.reconnect') }}</span>
+              <span class="d">{{ t('settings.reconnect.hint') }}</span>
+            </label>
+            <span class="switch"><input v-model="autoReconnect" type="checkbox" @change="pushReconnect"/><span class="track"></span></span>
+          </div>
+          <div class="row">
+            <label class="field-label">{{ t('settings.interval') }}</label>
+            <input v-model.number="intervalSeconds" type="number" min="5" max="3600" step="5" @change="pushInterval"/>
+            <span class="hint">{{ t('settings.interval.unit') }}</span>
+          </div>
 
-        <div class="switch-row">
-          <label class="label">
-            <span class="t">{{ t('settings.lite') }}</span>
-            <span class="d">{{ t('settings.lite.hint') }}</span>
-          </label>
-          <span class="switch"><input v-model="lightweight" type="checkbox" @change="onLightweight"/><span class="track"></span></span>
-        </div>
+          <div class="switch-row">
+            <label class="label">
+              <span class="t">{{ t('settings.lite') }}</span>
+              <span class="d">{{ t('settings.lite.hint') }}</span>
+            </label>
+            <span class="switch"><input v-model="lightweight" type="checkbox" @change="onLightweight"/><span class="track"></span></span>
+          </div>
 
-        <div class="switch-row">
-          <label class="label">
-            <span class="t">{{ t('settings.lowMem') }}</span>
-            <span class="d">{{ t('settings.lowMem.hint') }}</span>
-          </label>
-          <span class="switch"><input v-model="lowMemRender" type="checkbox" @change="pushLowMem"/><span class="track"></span></span>
-        </div>
+          <div class="switch-row">
+            <label class="label">
+              <span class="t">{{ t('settings.lowMem') }}</span>
+              <span class="d">{{ t('settings.lowMem.hint') }}</span>
+            </label>
+            <span class="switch"><input v-model="lowMemRender" type="checkbox" @change="pushLowMem"/><span class="track"></span></span>
+          </div>
 
-        <div class="switch-row">
-          <label class="label">
-            <span class="t">{{ t('settings.noInternet') }}</span>
-            <span class="d">{{ t('settings.noInternet.hint') }}</span>
-          </label>
-          <span class="switch"><input v-model="disconnectOnNoInternet" type="checkbox" @change="pushDisconnect"/><span class="track"></span></span>
-        </div>
-      </section>
+          <div class="switch-row">
+            <label class="label">
+              <span class="t">{{ t('settings.noInternet') }}</span>
+              <span class="d">{{ t('settings.noInternet.hint') }}</span>
+            </label>
+            <span class="switch"><input v-model="disconnectOnNoInternet" type="checkbox" @change="pushDisconnect"/><span class="track"></span></span>
+          </div>
+        </section>
+      </div>
 
-      <!-- 代理设置 -->
-      <section class="card settings-card">
-        <div class="card-title"><i class="fas fa-globe"></i>{{ t('settings.group.proxy') }}</div>
+      <div class="col">
+        <!-- 代理设置 -->
+        <section class="card settings-card">
+          <div class="card-title"><i class="fas fa-globe"></i>{{ t('settings.group.proxy') }}</div>
 
-        <div class="switch-row">
-          <label class="label"><span class="t">{{ t('settings.proxy.enable') }}</span></label>
-          <span class="switch"><input v-model="proxy.enabled" type="checkbox" @change="pushProxy"/><span class="track"></span></span>
-        </div>
+          <div class="switch-row">
+            <label class="label"><span class="t">{{ t('settings.proxy.enable') }}</span></label>
+            <span class="switch"><input v-model="proxy.enabled" type="checkbox" @change="pushProxy"/><span class="track"></span></span>
+          </div>
 
-        <div class="row">
-          <label class="field-label">{{ t('settings.proxy.url') }}</label>
-          <input v-model="proxy.address" class="proxy-address" type="text" autocomplete="off" spellcheck="false"
-                 :placeholder="t('settings.proxy.urlPlaceholder')" @input="proxy.addressDirty = true" @change="saveProxyAddress"/>
-        </div>
-        <div class="row">
-          <label class="field-label">{{ t('settings.proxy.bypass') }}</label>
-          <input v-model="proxy.bypass" type="text" placeholder="localhost;192.168.*" @change="pushProxy"/>
-        </div>
-        <div class="hint">{{ t('settings.proxy.urlHint') }}</div>
-        <div class="hint">{{ t('settings.proxy.hint') }}</div>
-      </section>
+          <div class="row">
+            <label class="field-label">{{ t('settings.proxy.url') }}</label>
+            <input v-model="proxy.address" class="proxy-address" type="text" autocomplete="off" spellcheck="false"
+                   :placeholder="t('settings.proxy.urlPlaceholder')" @input="proxy.addressDirty = true" @change="saveProxyAddress"/>
+          </div>
+          <div class="row">
+            <label class="field-label" :title="t('settings.proxy.bypassTip')">{{ t('settings.proxy.bypass') }}</label>
+            <input v-model="proxy.bypass" type="text" placeholder="localhost;192.168.*" @change="pushProxy"/>
+          </div>
+          <div class="hint">{{ t('settings.proxy.urlHint') }}</div>
+          <div class="hint">{{ t('settings.proxy.hint') }}</div>
+        </section>
 
-      <!-- 更新 -->
-      <section class="card settings-card">
-        <div class="card-title"><i class="fas fa-sync-alt"></i>{{ t('settings.group.update') }}</div>
+        <!-- 更新 -->
+        <section class="card settings-card">
+          <div class="card-title"><i class="fas fa-sync-alt"></i>{{ t('settings.group.update') }}</div>
 
-        <div class="switch-row">
-          <label class="label"><span class="t">{{ t('settings.update.enabled') }}</span></label>
-          <span class="switch"><input v-model="updateCheckEnabled" type="checkbox" @change="pushUpdateCheck"/><span class="track"></span></span>
-        </div>
+          <div class="switch-row">
+            <label class="label"><span class="t">{{ t('settings.update.enabled') }}</span></label>
+            <span class="switch"><input v-model="updateCheckEnabled" type="checkbox" @change="pushUpdateCheck"/><span class="track"></span></span>
+          </div>
 
-        <div class="switch-row">
-          <label class="label"><span class="t">{{ t('settings.update.autoInstall') }}</span></label>
-          <span class="switch"><input v-model="autoInstallUpdate" type="checkbox" @change="pushAutoInstall"/><span class="track"></span></span>
-        </div>
-        <div class="hint">{{ t('settings.update.autoInstallHint') }}</div>
+          <div class="switch-row">
+            <label class="label"><span class="t">{{ t('settings.update.autoInstall') }}</span></label>
+            <span class="switch"><input v-model="autoInstallUpdate" type="checkbox" @change="pushAutoInstall"/><span class="track"></span></span>
+          </div>
+          <div class="hint">{{ t('settings.update.autoInstallHint') }}</div>
 
-        <div class="row">
-          <label class="field-label">{{ t('settings.update.current') }}</label>
-          <span class="ver-value">{{ versionLabel() }}</span>
-        </div>
+          <div class="row">
+            <label class="field-label">{{ t('settings.update.current') }}</label>
+            <span class="ver-value">{{ versionLabel() }}</span>
+          </div>
 
-        <div class="row">
-          <button class="btn" :disabled="state.update.checking" @click="checkNow">
-            <i class="fas fa-search" :class="{ 'fa-spin': state.update.checking }"></i>
-            {{ state.update.checking ? t('settings.update.checking') : t('settings.update.now') }}
-          </button>
-        </div>
-      </section>
+          <div class="row">
+            <button class="btn" :disabled="state.update.checking" @click="checkNow">
+              <i class="fas fa-search" :class="{ 'fa-spin': state.update.checking }"></i>
+              {{ state.update.checking ? t('settings.update.checking') : t('settings.update.now') }}
+            </button>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 </template>
@@ -147,6 +147,7 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { state, patchSettings, patchPrefs, showToast, syncLangToBackend, versionLabel } from '../store'
 import { api } from '../bridge'
 import { setLang, t } from '../i18n'
+import PageHeader from './ui/PageHeader.vue'
 
 // ------------------------------------------------------------ 本地偏好 ----
 
@@ -493,35 +494,34 @@ function checkNow() {
   overflow: hidden;
 }
 
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: 0 0 auto;
-}
-
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 800;
-}
-
-.page-title i {
-  color: var(--c-info);
-}
-
-/* 三大卡片左右布局：基本设置更宽，代理 / 更新等宽并列 */
+/* 两列分组：左侧基本设置，右侧代理 + 更新。
+   用列容器而不是让 grid 自动排三张卡——grid 第二行的起点取决于第一行最高的
+   卡片，更新卡会被顶到页面底部，右列留出一大片空洞。 */
 .settings-grid {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 12px;
-  align-items: stretch;
+  align-items: start;
   padding-bottom: 6px;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 内容区不足 760px 时收成单列。
+   两列是按 1.35fr : 1fr 分配的，右列宽度 ≈ (内容区 - 12) / 2.35；
+   低于 760 时右列不足 320px，代理 URL / 绕过列表会被截断，故在此收列。 */
+@container main (max-width: 760px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .settings-card {
@@ -534,18 +534,6 @@ function checkNow() {
   padding-bottom: 10px;
   margin-bottom: 4px;
   border-bottom: 1px dashed var(--c-table-grid);
-}
-
-@media (max-width: 1120px) {
-  .settings-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 760px) {
-  .settings-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .row {

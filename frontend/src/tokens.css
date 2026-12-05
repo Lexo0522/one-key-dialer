@@ -1,0 +1,105 @@
+/* ============================================================================
+   设计令牌层（命名与语义对齐 Arc 的 foundation.css）
+   ----------------------------------------------------------------------------
+   分层约定：
+   1. 颜色：单一事实源仍是 theme.js 的 PALETTES（applyPalette 以内联变量写入
+      --c-*，优先级高于样式表）。本文件只做「角色别名」，把 Arc 的语义名
+      （--surface / --text-muted / --danger …）指到既有 --c-*，避免出现两份
+      取色表互相漂移。新增颜色一律走 theme.js。
+   2. 字号 / 间距 / 圆角 / 控件高度 / 字重：本文件是唯一事实源，组件不再写字面值。
+   3. 与 Arc 的两处有意偏离（原因见行内注释）：标题字重不用 500、控件高度
+      按桌面密度取值。二者都收敛成令牌，需要时可一处调整。
+   ========================================================================== */
+
+:root {
+  /* ---------------------------------------------------------------- 字体 --- */
+  --font-body: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
+    "Noto Sans CJK SC", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* 字号阶梯：12 / 13 / 15 / 17 / 20 / 22 / 28，不再使用 9~11px 的正文级字号 */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 22px;
+  --text-3xl: 28px;
+
+  --leading-body: 1.5;
+  --leading-tight: 1.25;
+
+  /* 字重：Arc 只允许 400/500，但中文字形在 500 下层级明显偏轻，
+     标题统一提到 600。此处是唯一偏离点，改这一处即可回退。 */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-heading: 600;
+
+  /* ---------------------------------------------------------- 间距（4px） --- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* ------------------------------------------------------------ 圆角 --- */
+  /* control < panel < surface，保证嵌套时内外圆角同心 */
+  --radius-control: 8px;
+  --radius-panel: 10px;
+  --radius-surface: 12px;
+  --radius-pill: 999px;
+
+  /* 兼容既有命名（style.css 与各组件仍在使用） */
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-panel);
+  --radius-lg: var(--radius-surface);
+
+  /* ------------------------------------------------------------ 控件 --- */
+  /* Arc 的 36/44/50 面向移动与网页；桌面 980×760 用原值会掉一屏信息密度，
+     故按桌面取值。触屏目标最小尺寸由 .btn 的 min-height 保证。 */
+  --control-height-sm: 26px;
+  --control-height-md: 30px;
+  --control-height-lg: 34px;
+
+  /* ------------------------------------------------------------ 布局 --- */
+  /* 侧栏宽度：常规态 / 图标栏态。图标栏的阈值同时用于 App.vue 的容器查询 */
+  --sidebar-w: 208px;
+  --sidebar-w-rail: 56px;
+
+  /* -------------------------------------------------------- 语义色别名 --- */
+  --background: var(--c-bg);
+  --surface: var(--c-card);
+  --surface-muted: var(--c-hover);
+  --foreground: var(--c-text);
+  --text-secondary: var(--c-text-sub);
+  --text-muted: var(--c-hint);
+
+  --border-default: var(--c-border-light);
+  --border-subtle: var(--c-table-grid);
+  --border-strong: var(--c-border);
+
+  --accent: var(--c-info);
+  --accent-subtle: var(--c-accent-soft);
+  --accent-foreground: #fff;
+
+  --success: var(--c-success);
+  --warning: var(--c-warning);
+  --danger: var(--c-error);
+
+  /* 历史拼写：HomeTab 曾用 --c-danger 但从未定义，这里补上别名 */
+  --c-danger: var(--c-error);
+
+  /* ------------------------------------------------------------ 焦点 --- */
+  --focus-outline: 2px solid var(--c-info);
+  --focus-offset: 1px;
+
+  /* ------------------------------------------------------------ 阴影 --- */
+  /* 只有浮层（菜单 / 对话框）带阴影；卡片改用 1px 边框，
+     否则深色主题下阴影不可见、卡片与背景糊在一起。 */
+  --shadow-floating: 0 16px 48px rgba(0, 0, 0, .30);
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, .18);
+}

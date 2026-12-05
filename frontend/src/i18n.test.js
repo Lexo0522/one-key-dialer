@@ -55,9 +55,9 @@ describe('t', () => {
 describe('tf', () => {
   it('按序替换 {0} {1}', () => {
     setLang('zh')
-    // home.chart.diagnostics = "{0} 个数据点 · FPS {1}"
-    const got = tf('home.chart.diagnostics', 120, 15)
-    expect(got).toBe(__i18nTables.zh['home.chart.diagnostics']
+    // home.quality.chip = "{0}ms · 抖动 {1}ms · 丢包 {2}%"
+    const got = tf('home.quality.chip', 120, 15)
+    expect(got).toBe(__i18nTables.zh['home.quality.chip']
       .replace('{0}', '120').replace('{1}', '15'))
   })
 
@@ -68,19 +68,19 @@ describe('tf', () => {
   })
 
   it('占位符不够时保留原样，不插入 undefined', () => {
-    const got = tf('home.chart.diagnostics', 120)
+    const got = tf('home.quality.chip', 120)
     expect(got).not.toContain('undefined')
     expect(got).toContain('120')
   })
 
   it('非字符串参数被转成字符串', () => {
-    const got = tf('home.chart.diagnostics', 42, 7)
+    const got = tf('home.quality.chip', 42, 7)
     expect(got).toContain('42')
   })
 
   it('英文界面同样替换', () => {
     setLang('en')
-    const got = tf('home.chart.diagnostics', 5, 60)
+    const got = tf('home.quality.chip', 5, 60)
     expect(got).toContain('5')
     expect(got).toContain('60')
     setLang('zh')

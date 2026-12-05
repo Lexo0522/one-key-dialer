@@ -1,57 +1,64 @@
 <template>
   <div class="page home">
-    <!-- 顶部：左状态与账号 / 右连接按钮 -->
-    <div class="card home-header">
-      <div class="h left">
-        <span class="status-dot" :class="state.online ? 'on' : 'off'"
-              :title="state.online ? t('home.status.connected') : t('home.status.disconnected')"></span>
-        <span class="account-chip" :class="{ unset: !hasAccount }" :title="accountText">
-          <i class="fas fa-user"></i>{{ accountText }}
+    <!-- 页头：唯一 h1 + 状态/账号/时长 + 唯一主操作 -->
+    <PageHeader :title="t('home.title')">
+      <template #meta>
+        <span class="state" :class="state.online ? 'on' : 'off'">
+          <span class="state-dot" aria-hidden="true"></span>
+          {{ state.online ? t('home.status.connected') : t('home.status.disconnected') }}
         </span>
-        <span v-if="(state.online || state.sysOnline) && state.uptimeSeconds >= 0" class="uptime-chip">
-          <i class="far fa-clock"></i>{{ t('home.uptime') }} {{ formatDuration(state.uptimeSeconds) }}
+        <span class="meta-item" :class="{ unset: !hasAccount }" :title="accountText">
+          <i class="fas fa-user" aria-hidden="true"></i>{{ accountText }}
         </span>
-      </div>
-      <div class="h right">
+        <span v-if="(state.online || state.sysOnline) && state.uptimeSeconds >= 0" class="meta-item">
+          <i class="far fa-clock" aria-hidden="true"></i>{{ t('home.uptime') }} {{ formatDuration(state.uptimeSeconds) }}
+        </span>
+      </template>
+      <template #actions>
         <button class="btn connect-btn" :class="state.online ? 'btn-danger' : 'btn-primary'"
                 :disabled="state.dialBusy" @click="onDialToggle">
-          <i :class="state.online ? 'fas fa-power-off' : 'fas fa-plug'"></i>
+          <i :class="state.online ? 'fas fa-power-off' : 'fas fa-plug'" aria-hidden="true"></i>
           {{ dialButtonText }}
         </button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <!-- 流量统计图：Clash Verge 同款 Canvas 折线图（平滑贝塞尔 + 渐变填充 + 悬停十字线） -->
-    <div class="card chart-card">
-      <div class="card-head">
-        <div class="card-title"><i class="fas fa-chart-line"></i>{{ t('home.chart.title') }}</div>
-        <div class="chart-hints">
-          <span v-if="!state.prefs.sniffing" class="hint-chip paused">
-            <i class="fas fa-pause"></i>{{ t('home.chart.paused') }}
-          </span>
-          <span v-else-if="!displayData.length" class="hint-chip">{{ t('home.chart.empty') }}</span>
-          <!-- 链路质量：近 1 分钟窗口的时延/抖动/丢包 -->
-          <span v-if="qualityChip" class="hint-chip quality" :class="qualityTone" :title="t('home.quality.tip')">
-            <i class="fas fa-heartbeat"></i>{{ qualityChip }}
-          </span>
-        </div>
-      </div>
+    <SectionCard :title="t('home.chart.title')" icon="fas fa-chart-line">
+      <template #actions>
+        <!-- 视图控件放在卡片头：叠在绘图区里会压住曲线，也让空态更干净 -->
+        <button class="cv-control" type="button" :title="t('home.chart.rangeTip')" @click="cycleRange">
+          {{ tf('home.chart.rangeMinutes', timeRange) }}
+        </button>
+        <button class="cv-control" type="button" :title="t('home.chart.styleTip')"
+                :aria-pressed="chartStyle === 'bezier'" @click="toggleStyle">
+          <i :class="chartStyle === 'bezier' ? 'fas fa-wave-square' : 'fas fa-chart-line'"
+             aria-hidden="true"></i>
+          {{ chartStyle === 'bezier' ? t('home.chart.styleSmooth') : t('home.chart.styleLinear') }}
+        </button>
+        <span v-if="!state.prefs.sniffing" class="hint-chip paused">
+          <i class="fas fa-pause" aria-hidden="true"></i>{{ t('home.chart.paused') }}
+        </span>
+        <!-- 链路质量：近 1 分钟窗口的时延/抖动/丢包 -->
+        <span v-if="qualityChip" class="hint-chip quality" :class="qualityTone" :title="t('home.quality.tip')">
+          <i class="fas fa-heartbeat" aria-hidden="true"></i>{{ qualityChip }}
+        </span>
+      </template>
 
-      <div ref="chartWrap" class="chart-wrap" @click="toggleStyle"
-           @mousemove="onGraphMove" @mouseleave="onGraphLeave">
+      <div ref="chartWrap" class="chart-wrap" @mousemove="onGraphMove" @mouseleave="onGraphLeave">
         <canvas ref="canvasRef" class="chart-canvas"></canvas>
         <canvas v-if="tooltip.visible" ref="hoverCanvasRef" class="chart-canvas chart-hover"></canvas>
 
-        <!-- 叠加层：时间范围（点击循环 1/5/10 分钟） -->
-        <span class="cv-range" @click.stop="cycleRange">{{ tf('home.chart.rangeMinutes', timeRange) }}</span>
-        <!-- 叠加层：图例 -->
-        <div class="cv-legend">
-          <span class="cv-up">{{ t('home.chart.up') }}</span>
-          <span class="cv-down">{{ t('home.chart.down') }}</span>
+        <!-- 无数据时给出明确空态，而不是留一块空白的绘图区 -->
+        <EmptyState v-if="!displayData.length" class="chart-empty" size="sm"
+                    icon="far fa-chart-bar" :title="t('home.chart.empty')"/>
+
+        <!-- 图例：色点表达系列，文字用中性色——文字若与曲线同色，
+             线正好穿过标签时会变成「蓝底蓝字」 -->
+        <div v-if="displayData.length" class="cv-legend">
+          <span class="lg-up"><i aria-hidden="true"></i>{{ t('home.chart.up') }}</span>
+          <span class="lg-down"><i aria-hidden="true"></i>{{ t('home.chart.down') }}</span>
         </div>
-        <!-- 叠加层：图表样式与诊断 -->
-        <span class="cv-style">{{ chartStyle === 'bezier' ? t('home.chart.styleSmooth') : t('home.chart.styleLinear') }}</span>
-        <span class="cv-diag">{{ tf('home.chart.diagnostics', displayData.length, TARGET_FPS) }}</span>
 
         <!-- 悬停数值提示 -->
         <div v-if="tooltip.visible" class="cv-tooltip" :style="tooltipStyle">
@@ -60,41 +67,34 @@
           <div class="cv-tt-down">↓ {{ tooltip.downSpeed }}</div>
         </div>
       </div>
-    </div>
+    </SectionCard>
 
     <!-- 本次嗅探会话统计 -->
     <div class="stat-grid">
       <div v-for="c in statCards" :key="c.key" class="card stat-card">
-        <div class="stat-icon" :style="{ background: c.tint, color: c.color }">
-          <i :class="c.icon"></i>
-        </div>
-        <div class="stat-body">
-          <div class="stat-label">{{ c.label }}</div>
-          <div class="stat-value">{{ c.value }}</div>
-          <div class="stat-sub">{{ c.sub }}</div>
-        </div>
+        <MetricCard :label="c.label" :value="c.value" :unit="c.unit"
+                    :context="c.sub" :tone="c.tone" :idle="c.idle"/>
       </div>
     </div>
 
     <!-- 网站测速 + IP 信息：Clash Verge 首页同款卡片 -->
     <div class="duo-grid">
       <!-- 网站测速：不自动测；左键点瓦片单测，右键编辑/删除；+ 弹窗新增（Clash 同款自建测试点） -->
-      <div class="card duo-card">
-        <div class="card-head">
-          <div class="card-title"><i class="fas fa-tachometer-alt"></i>{{ t('home.speed.title') }}</div>
-          <div class="head-actions">
-            <button class="duo-refresh" :title="t('home.speed.addTitle')" @click="openAdd">
-              <i class="fas fa-plus"></i>
-            </button>
-            <button class="duo-refresh" :disabled="latBusy || !siteList.length" :title="t('home.speed.refresh')"
-                    @click="testAllSites">
-              <i class="fas fa-sync-alt" :class="{ spinning: latBusy }"></i>
-            </button>
-          </div>
-        </div>
+      <SectionCard class="duo-card" :title="t('home.speed.title')" icon="fas fa-tachometer-alt">
+        <template #actions>
+          <button class="duo-refresh" :title="t('home.speed.addTitle')" :aria-label="t('home.speed.addTitle')"
+                  @click="openAdd">
+            <i class="fas fa-plus" aria-hidden="true"></i>
+          </button>
+          <button class="duo-refresh" :disabled="latBusy || !siteList.length" :title="t('home.speed.refresh')"
+                  :aria-label="t('home.speed.refresh')" @click="testAllSites">
+            <i class="fas fa-sync-alt" :class="{ spinning: latBusy }" aria-hidden="true"></i>
+          </button>
+        </template>
 
         <div v-if="siteList.length" class="lat-grid">
           <button v-for="(s, i) in siteList" :key="s.url + i" class="lat-item" :title="s.url"
+                  :aria-label="tileLabel(s)"
                   :disabled="testingMap[s.url]" @click="testOneSite(s)" @contextmenu.prevent="openCtx(i, $event)">
             <span class="lat-avatar" :style="{ background: siteColor(s) }">
               <img v-if="resolveIcon(s)" class="lat-icon" :src="resolveIcon(s)" alt="">
@@ -102,28 +102,32 @@
             </span>
             <span class="lat-name">{{ siteName(s) }}</span>
             <span class="lat-ms" :class="latencyClass(s)">
-              <i v-if="testingMap[s.url]" class="fas fa-circle-notch fa-spin"></i>
+              <i v-if="testingMap[s.url]" class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
+              <template v-else-if="isUntested(s)">
+                <!-- 待测态只留占位符；「测试」提示在 hover / 键盘聚焦时才出现，
+                     避免六个瓦片同时重复同一条按钮文案 -->
+                <span class="lat-idle" aria-hidden="true">--</span>
+                <span class="lat-hint">{{ t('home.speed.test') }}</span>
+              </template>
               <template v-else>{{ latencyText(s) }}</template>
             </span>
           </button>
         </div>
         <div v-else class="lat-empty">{{ t('home.speed.empty') }}</div>
-      </div>
+      </SectionCard>
 
       <!-- IP 信息：公网出口归属 + 本机内网地址，点 IP 值复制 -->
-      <div class="card duo-card">
-        <div class="card-head">
-          <div class="ip-heading-group">
-            <div class="card-title"><i class="fas fa-globe-asia"></i>{{ t('home.ip.title') }}</div>
-            <span class="ip-badge" :class="{ proxied: ipProxied }" :title="t('home.ip.egressTip')">
-              <i :class="ipProxied ? 'fas fa-shield-alt' : 'fas fa-network-wired'"></i>
-              {{ ipEgressLabel }}
-            </span>
-          </div>
-          <button class="duo-refresh" :disabled="ipBusy" :title="t('home.ip.refresh')" @click="refreshIpInfo(true)">
-            <i class="fas fa-sync-alt" :class="{ spinning: ipBusy }"></i>
+      <SectionCard class="duo-card" :title="t('home.ip.title')" icon="fas fa-globe-asia">
+        <template #actions>
+          <span class="ip-badge" :class="{ proxied: ipProxied }" :title="t('home.ip.egressTip')">
+            <i :class="ipProxied ? 'fas fa-shield-alt' : 'fas fa-network-wired'" aria-hidden="true"></i>
+            {{ ipEgressLabel }}
+          </span>
+          <button class="duo-refresh" :disabled="ipBusy" :title="t('home.ip.refresh')"
+                  :aria-label="t('home.ip.refresh')" @click="refreshIpInfo(true)">
+            <i class="fas fa-sync-alt" :class="{ spinning: ipBusy }" aria-hidden="true"></i>
           </button>
-        </div>
+        </template>
         <div class="ip-body">
           <div class="ip-row">
             <span class="ip-label">{{ t('home.ip.public') }}</span>
@@ -154,7 +158,7 @@
             </span>
           </div>
         </div>
-      </div>
+      </SectionCard>
     </div>
 
     <!-- 测试点右键菜单：编辑 / 删除（内置站点同样可操作） -->
@@ -206,6 +210,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { state, doDial, doDisconnect, formatSpeed, formatBytes, formatDuration, showToast, patchSettings } from '../store'
 import { api, on, EV } from '../bridge'
 import { t, tf } from '../i18n'
+import PageHeader from './ui/PageHeader.vue'
+import SectionCard from './ui/SectionCard.vue'
+import MetricCard from './ui/MetricCard.vue'
+import EmptyState from './ui/EmptyState.vue'
 import iconBilibili from '../assets/sites/bilibili.svg'
 import iconBaidu from '../assets/sites/baidu.svg'
 import iconGithub from '../assets/sites/github.svg'
@@ -236,10 +244,9 @@ function onDialToggle() {
 // ------------------------------------------------------ 流量图（Clash Verge 同款） ----
 // 1:1 移植 Clash Verge Rev 的 EnhancedCanvasTrafficGraph：
 // 常量、Y 轴动态标定（min/max + 10% 余量）、中点二次贝塞尔、渐变面积填充、
-// 时间轴自适应标注、悬停虚线十字线与数值浮层、点击切换平滑/直线、
+// 时间轴自适应标注、悬停虚线十字线与数值浮层、显式按钮切换平滑/直线、
 // 时间范围 1/5/10 分钟循环、DPR 缩放、失焦/数据过期暂停重绘。
 const MAX_POINTS = 300
-const TARGET_FPS = 15
 const LINE_WIDTH_UP = 2.5
 const LINE_WIDTH_DOWN = 2.5
 const LINE_WIDTH_GRID = 0.5
@@ -407,8 +414,8 @@ function drawYAxis(ctx, width, height, topValue, bottomValue) {
       ctx.lineTo(width - PADDING_RIGHT, tick.y)
       ctx.stroke()
     }
-    ctx.fillStyle = colors.text
-    ctx.font = "8px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+    ctx.fillStyle = colors.text;
+    ctx.font = "10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
     ctx.globalAlpha = 0.9
     ctx.textAlign = 'right'
     ctx.textBaseline = 'middle'
@@ -416,7 +423,7 @@ function drawYAxis(ctx, width, height, topValue, bottomValue) {
       const labelWidth = ctx.measureText(tick.label).width
       ctx.globalAlpha = 0.15
       ctx.fillStyle = colors.bg
-      ctx.fillRect(PADDING_LEFT - labelWidth - 8, tick.y - 5, labelWidth + 4, 10)
+      ctx.fillRect(PADDING_LEFT - labelWidth - 8, tick.y - 6, labelWidth + 4, 12)
     }
     ctx.globalAlpha = 0.9
     ctx.fillStyle = colors.text
@@ -470,12 +477,17 @@ function drawTimeAxis(ctx, width, height, data) {
   if (data.length === 0) return
   const effectiveWidth = width - PADDING_LEFT - PADDING_RIGHT
   const timeAxisY = height - PADDING_BOTTOM + 14
-  const strategy = getTimeDisplayStrategy(timeRange.value)
+  // 样本跨度不足 3 分钟时改用「时:分:秒」：否则 1/5/10 分钟档位下
+  // 轴上会连续出现多个相同的 "18:42"，读起来像渲染错误。
+  const spanMs = data.length > 1 ? data[data.length - 1].t - data[0].t : 0
+  const strategy = spanMs > 0 && spanMs < 3 * 60 * 1000
+    ? { maxLabels: 6, formatTime: fmtHourMinuteSecond, minPixelDistance: 58 }
+    : getTimeDisplayStrategy(timeRange.value)
 
   ctx.save()
   ctx.fillStyle = colors.text
-  ctx.font = "10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-  ctx.globalAlpha = 0.7
+  ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+  ctx.globalAlpha = 0.8
 
   const targetLabels = Math.min(strategy.maxLabels, data.length)
   const step = Math.max(1, Math.floor(data.length / (targetLabels - 1)))
@@ -498,7 +510,11 @@ function drawTimeAxis(ctx, width, height, data) {
     }
   }
 
+  // 相邻标签重复时只画第一个：抽稀后仍可能取到同一秒/同一分钟
+  let lastLabel = ''
   timePoints.forEach((point, index) => {
+    if (point.label === lastLabel) return
+    lastLabel = point.label
     if (index === 0) {
       ctx.textAlign = 'left'
     } else if (index === timePoints.length - 1) {
@@ -883,11 +899,22 @@ async function testOneSite(s) {
   }
 }
 
+function isUntested(s) {
+  const ms = latResults[s.url]
+  return ms === null || ms === undefined
+}
+
 function latencyText(s) {
   const ms = latResults[s.url]
-  if (ms === null || ms === undefined) return t('home.speed.test')
+  if (isUntested(s)) return '--'
   if (ms < 0) return t('home.speed.fail')
   return `${ms} ms`
+}
+
+/** 瓦片的无障碍名称：内部文本在待测态只有「--」，读屏需要完整语义 */
+function tileLabel(s) {
+  const state = isUntested(s) ? t('home.speed.test') : latencyText(s)
+  return `${siteName(s)}: ${state}`
 }
 
 function latencyClass(s) {
@@ -1177,52 +1204,30 @@ const qualityTone = computed(() => {
 
 // ------------------------------------------------------------ 状态卡片 ----
 
+/** "12.3 MB/s" → ["12.3", "MB/s"]：数值按大号字显示，单位降一档 */
+function splitMetric(text) {
+  const i = text.lastIndexOf(' ')
+  return i > 0 ? [text.slice(0, i), text.slice(i + 1)] : [text, '']
+}
+
 const statCards = computed(() => {
   // 有效在线（本应用拨号 ∨ 系统直连）即视为实时
   const live = (state.online || state.sysOnline) && state.prefs.sniffing
-  const speedUp = live ? formatSpeed(state.upSpeed) : '--'
-  const speedDown = live ? formatSpeed(state.downSpeed) : '--'
-  const peakUp = state.peakUp > 0 ? formatSpeed(state.peakUp) : '--'
-  const peakDown = state.peakDown > 0 ? formatSpeed(state.peakDown) : '--'
-  const upTraffic = state.sessionUp > 0 ? formatBytes(state.sessionUp) : '--'
-  const downTraffic = state.sessionDown > 0 ? formatBytes(state.sessionDown) : '--'
+  const peakOf = (v) => `${t('home.card.peak')} ${v > 0 ? formatSpeed(v) : '--'}`
+  const build = (key, label, text, sub, tone) => {
+    const [value, unit] = splitMetric(live ? text : '--')
+    return { key, label, value, unit, sub, tone, idle: !live }
+  }
   return [
-    {
-      key: 'upSpeed',
-      label: t('home.card.upSpeed'),
-      icon: 'fas fa-arrow-up',
-      color: 'var(--c-chart-up)',
-      tint: 'rgba(249, 115, 22, .12)',
-      value: speedUp,
-      sub: `${t('home.card.peak')} ${peakUp}`
-    },
-    {
-      key: 'downSpeed',
-      label: t('home.card.downSpeed'),
-      icon: 'fas fa-arrow-down',
-      color: 'var(--c-chart-down)',
-      tint: 'rgba(59, 130, 246, .12)',
-      value: speedDown,
-      sub: `${t('home.card.peak')} ${peakDown}`
-    },
-    {
-      key: 'upTraffic',
-      label: t('home.card.upTraffic'),
-      icon: 'fas fa-cloud-upload-alt',
-      color: 'var(--c-chart-up)',
-      tint: 'rgba(249, 115, 22, .12)',
-      value: upTraffic,
-      sub: t('home.card.session')
-    },
-    {
-      key: 'downTraffic',
-      label: t('home.card.downTraffic'),
-      icon: 'fas fa-cloud-download-alt',
-      color: 'var(--c-chart-down)',
-      tint: 'rgba(59, 130, 246, .12)',
-      value: downTraffic,
-      sub: t('home.card.session')
-    }
+    build('upSpeed', t('home.card.upSpeed'), formatSpeed(state.upSpeed), peakOf(state.peakUp), 'up'),
+    build('downSpeed', t('home.card.downSpeed'), formatSpeed(state.downSpeed), peakOf(state.peakDown), 'down'),
+    // 累计流量与速率分开配色：上下行颜色只用于与图表对应的实时速率
+    build('upTraffic', t('home.card.upTraffic'),
+      state.sessionUp > 0 ? formatBytes(state.sessionUp) : '--',
+      t('home.card.session'), 'default'),
+    build('downTraffic', t('home.card.downTraffic'),
+      state.sessionDown > 0 ? formatBytes(state.sessionDown) : '--',
+      t('home.card.session'), 'default')
   ]
 })
 </script>
@@ -1231,8 +1236,8 @@ const statCards = computed(() => {
 .home {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
   height: 100%;
   min-height: 0;
   /* 新增两张卡片后内容更高：最小窗口高度下纵向滚动兜底，避免底部卡片被裁切 */
@@ -1240,105 +1245,73 @@ const statCards = computed(() => {
   overflow-x: hidden;
 }
 
-.home-header {
-  display: flex;
+/* 状态与账号：文本 + 图标，不再只靠一个 9px 圆点的颜色表达状态 */
+.state {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  flex: 0 0 auto;
-  padding: 12px 16px;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
 }
 
-.home-header .h {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-width: 0;
+.state.on {
+  color: var(--c-status-online);
+  background: color-mix(in srgb, var(--c-status-online) 12%, transparent);
 }
 
-/* 右侧连接按钮不参与压缩，宽度不足时整体换行 */
-.home-header .h.right {
-  flex: 0 0 auto;
-  margin-left: auto;
+.state.off {
+  color: var(--text-muted);
+  background: var(--surface-muted);
 }
 
-.status-dot {
-  width: 9px;
-  height: 9px;
+.state-dot {
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex: 0 0 auto;
+  background: currentColor;
 }
 
-.status-dot.on {
-  background: var(--c-status-online);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-status-online) 25%, transparent);
-}
-
-.status-dot.off {
-  background: var(--c-hint);
-}
-
-.account-chip {
+.meta-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 320px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  background: var(--c-card);
-  border: 1px solid var(--c-border);
-  font-size: 13px;
-  font-weight: 600;
+  max-width: 300px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.account-chip i {
-  color: var(--c-info);
-  font-size: 12px;
+.meta-item i {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 
-.account-chip.unset {
-  color: var(--c-hint);
-  font-weight: 400;
-}
-
-.uptime-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--c-text-sub);
-  background: var(--c-accent-soft);
-  border-radius: 999px;
-  padding: 3px 10px;
-  white-space: nowrap;
+.meta-item.unset {
+  color: var(--text-muted);
 }
 
 .connect-btn {
   min-width: 118px;
-  height: 34px;
-  font-weight: 700;
+  height: var(--control-height-lg);
+  font-weight: var(--weight-heading);
 }
 
-/* 图表卡片：高度与 Clash Verge 流量图一致（绘图区固定 130px） */
-.chart-card {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.chart-hints {
-  display: flex;
+/* 卡片头右侧的状态 chip（暂停 / 链路质量） */
+.hint-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--c-hint);
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .hint-chip.paused {
@@ -1361,18 +1334,25 @@ const statCards = computed(() => {
 }
 
 .hint-chip.quality.bad {
-  color: var(--c-danger);
+  color: var(--danger);
 }
 
-/* 图表区：CV 的绘图盒子（圆角 + 悬停底色），高度固定 130px */
+/* 图表区：CV 的绘图盒子（圆角 + 悬停底色），高度固定 130px。
+   整块不再可点：样式与时间范围都有显式按钮，避免误触改掉曲线样式。 */
 .chart-wrap {
   flex: 0 0 auto;
   height: 130px;
   position: relative;
   overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--c-hover);
-  cursor: pointer;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+/* 空态覆盖绘图区，居中显示 */
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
 }
 
 .chart-canvas {
@@ -1387,71 +1367,73 @@ const statCards = computed(() => {
   pointer-events: none;
 }
 
-/* 叠加层：时间范围 chip（点击循环 1/5/10 分钟） */
-.cv-range {
-  position: absolute;
-  top: 6px;
-  left: 40px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--c-text-sub);
-  background: var(--c-card);
-  border: 1px solid var(--c-border);
-  border-radius: 4px;
-  padding: 2px 8px;
+/* 卡片头里的视图控件：时间范围与曲线样式 */
+.cv-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  height: 22px;
+  padding: 0 8px;
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
 }
 
-.cv-range:hover {
-  background: var(--c-accent-soft);
+.cv-control:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
-/* 叠加层：图例（右上，上行/下行各占一行） */
+.cv-control i {
+  font-size: var(--text-xs);
+}
+
+/* 叠加层：图例（右上，上行/下行各占一行）。
+   窄窗口下曲线会顶到右上角，这里用与卡片同色的光晕把文字从线条上「托」起来：
+   比加白底块轻，也不会让人误以为是可点的控件。 */
 .cv-legend {
   position: absolute;
-  top: 6px;
-  right: 8px;
+  top: 4px;
+  right: 6px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   pointer-events: none;
 }
 
 .cv-legend span {
-  font-size: 11px;
-  font-weight: 700;
-  text-align: right;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+  text-shadow:
+    0 0 3px var(--surface),
+    0 0 3px var(--surface);
 }
 
-.cv-legend .cv-up {
-  color: var(--c-chart-up);
+.cv-legend i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 auto;
 }
 
-.cv-legend .cv-down {
-  color: var(--c-chart-down);
+.cv-legend .lg-up i {
+  background: var(--c-chart-up);
 }
 
-/* 叠加层：样式标签（右下）与诊断（左下） */
-.cv-style {
-  position: absolute;
-  bottom: 6px;
-  right: 8px;
-  font-size: 10px;
-  color: var(--c-hint);
-  opacity: 0.7;
-  pointer-events: none;
-}
-
-.cv-diag {
-  position: absolute;
-  bottom: 6px;
-  left: 8px;
-  font-size: 9px;
-  color: var(--c-hint);
-  opacity: 0.6;
-  line-height: 1.2;
-  pointer-events: none;
+.cv-legend .lg-down i {
+  background: var(--c-chart-down);
 }
 
 /* 悬停数值浮层 */
@@ -1461,12 +1443,12 @@ const statCards = computed(() => {
   border: 1px solid var(--c-border);
   border-radius: 4px;
   padding: 2px 8px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: 1.2;
   z-index: 1000;
   pointer-events: none;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--shadow-menu);
 }
 
 .cv-tt-time {
@@ -1484,52 +1466,27 @@ const statCards = computed(() => {
   font-weight: 500;
 }
 
-/* 状态卡片：列数随宽度自适应（4 → 2 → 1），窄窗口换行而非挤压 */
+/* 度量卡：列数随宽度自适应（4 → 2 → 1）。
+   窄窗固定两列，避免 auto-fit 排成 3+1 的孤儿行。 */
 .stat-grid {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: var(--space-3);
 }
 
 .stat-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-}
-
-.stat-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  flex: 0 0 auto;
-}
-
-.stat-body {
+  padding: var(--space-3) var(--space-4);
   min-width: 0;
 }
 
-.stat-label {
-  font-size: 11px;
-  color: var(--c-text-sub);
-}
-
-.stat-value {
-  font-size: 17px;
-  font-weight: 800;
-  margin-top: 2px;
-  white-space: nowrap;
-}
-
-.stat-sub {
-  font-size: 10px;
-  color: var(--c-hint);
-  margin-top: 2px;
+/* 内容区不足 700px 时固定两列：auto-fit 会排出 3+1 的孤儿行 */
+@container main (max-width: 700px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* 网站测速 / IP 信息：双卡并排（窄窗自动换行为单列），Clash Verge 首页同款。
@@ -1538,40 +1495,31 @@ const statCards = computed(() => {
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 .duo-card {
-  padding: 12px 16px 14px;
   min-width: 0;
 }
 
 .duo-refresh {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex: 0 0 auto;
   border: none;
   background: transparent;
-  border-radius: var(--radius-sm);
-  color: var(--c-text-sub);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .duo-refresh:hover:not(:disabled) {
-  background: var(--c-hover);
-  color: var(--c-info);
-}
-
-/* IP 信息卡出口标识：后端随查询结果回显本次查询的出口（egress） */
-.ip-heading-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  background: var(--surface-muted);
+  color: var(--accent);
 }
 
 .ip-badge {
@@ -1579,28 +1527,22 @@ const statCards = computed(() => {
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
   white-space: nowrap;
-  color: var(--c-text-sub);
-  background: var(--c-hover);
+  color: var(--text-secondary);
+  background: var(--surface-muted);
 }
 
 .ip-badge.proxied {
-  color: var(--c-info);
+  color: var(--accent);
 }
 
 .duo-refresh:disabled {
   cursor: default;
   opacity: 0.55;
-}
-
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
 }
 
 .spinning {
@@ -1628,7 +1570,7 @@ const statCards = computed(() => {
   background: var(--c-card);
   border: 1px solid var(--c-border);
   border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-menu);
   display: flex;
   flex-direction: column;
 }
@@ -1640,7 +1582,7 @@ const statCards = computed(() => {
   border: none;
   background: transparent;
   color: var(--c-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   padding: 7px 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1649,7 +1591,7 @@ const statCards = computed(() => {
 
 .ctx-item i {
   width: 14px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--c-text-sub);
 }
 
@@ -1682,15 +1624,15 @@ const statCards = computed(() => {
   background: var(--c-card);
   border-radius: var(--radius-lg);
   padding: 16px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.24);
+  box-shadow: var(--shadow-floating);
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
 .modal-title {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-heading);
 }
 
 .modal-btns {
@@ -1703,7 +1645,7 @@ const statCards = computed(() => {
 .modal-btns .btn {
   height: 30px;
   padding: 0 14px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* 浮动标签输入框：聚焦/有值时标签浮到上边框线上 */
@@ -1722,7 +1664,7 @@ const statCards = computed(() => {
   outline: none;
   background: transparent;
   padding: 0 10px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--c-text);
 }
 
@@ -1737,7 +1679,7 @@ const statCards = computed(() => {
   left: 10px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--c-hint);
   pointer-events: none;
   padding: 0 4px;
@@ -1748,7 +1690,7 @@ const statCards = computed(() => {
 .ff input:focus + label,
 .ff input:not(:placeholder-shown) + label {
   top: 0;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--c-info);
   background: var(--c-card);
 }
@@ -1786,8 +1728,8 @@ const statCards = computed(() => {
   overflow: hidden;
   background: var(--c-hover);
   color: var(--c-text-sub);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-heading);
   flex: 0 0 auto;
 }
 
@@ -1834,7 +1776,7 @@ const statCards = computed(() => {
 }
 
 .lat-empty {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--c-hint);
   padding: 4px 0 2px;
 }
@@ -1848,7 +1790,7 @@ const statCards = computed(() => {
   justify-content: center;
   color: #fff;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: var(--weight-heading);
   line-height: 1;
   flex: 0 0 auto;
   overflow: hidden;
@@ -1863,7 +1805,7 @@ const statCards = computed(() => {
 }
 
 .lat-name {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--c-text-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -1872,14 +1814,14 @@ const statCards = computed(() => {
 }
 
 .lat-ms {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-heading);
   line-height: 1;
   white-space: nowrap;
 }
 
 .lat-ms i {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .lat-ms.good {
@@ -1896,17 +1838,34 @@ const statCards = computed(() => {
 
 .lat-ms.pending {
   color: var(--c-hint);
-  font-weight: 600;
+  font-weight: var(--weight-medium);
 }
 
 /* 未测速：显示「测试」胶囊，点击即测该站 */
+/* 未测速：默认一个中性占位符，hover / 聚焦时才提示「测试」。
+   六个瓦片各挂一枚常驻的蓝色胶囊会把整张卡变成按钮墙。 */
 .lat-ms.todo {
-  color: var(--c-info);
-  background: var(--c-accent-soft);
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--text-muted);
+  background: none;
+  padding: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.lat-ms.todo .lat-hint {
+  display: none;
+  color: var(--accent);
+  font-weight: var(--weight-medium);
+}
+
+.lat-item:hover .lat-ms.todo .lat-idle,
+.lat-item:focus-visible .lat-ms.todo .lat-idle {
+  display: none;
+}
+
+.lat-item:hover .lat-ms.todo .lat-hint,
+.lat-item:focus-visible .lat-ms.todo .lat-hint {
+  display: inline;
 }
 
 /* IP 信息行：标签 + 值，IP 值可点击复制 */
@@ -1927,13 +1886,13 @@ const statCards = computed(() => {
 .ip-label {
   flex: 0 0 auto;
   width: 56px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--c-text-sub);
 }
 
 .ip-value {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -217,15 +217,29 @@ function linePath(buckets, key, xOf, yOf) {
 // ------------------------------------------------- 动画与生命周期 ----
 
 function loop(ts) {
+  // 兜底：万一 ResizeObserver 没有在收起时触发，也不让循环空转下去
+  if (!isVisible()) {
+    rafId = 0
+    return
+  }
   rafId = requestAnimationFrame(loop)
   if (ts - lastFrame < FRAME_MS) return
   lastFrame = ts
   drawFrame()
 }
 
+/** 图标栏模式下整块被 display:none：盒子宽高归零，此时既不画也不再跑 rAF。
+ *  不这么做的话，侧栏收起后仍会以 15fps 空转——每帧都在 drawFrame 里因
+ *  clientWidth < 8 提前返回，画面没有变化，却持续唤醒合成器。 */
+function isVisible() {
+  const box = canvasEl.value && canvasEl.value.parentElement
+  return !!box && box.clientWidth >= 8 && box.clientHeight >= 8
+}
+
 /** 有效在线（拨号 ∨ 系统直连）且开启嗅探时匀速左移；轻量化/离线时退化为按重绘节拍静态刷新。 */
 function syncLoop() {
-  const should = !!ctx && (state.online || state.sysOnline) && state.prefs.sniffing && !state.prefs.lightweight
+  const should = isVisible() && !!ctx && (state.online || state.sysOnline) &&
+    state.prefs.sniffing && !state.prefs.lightweight
   if (should && !rafId) {
     lastFrame = 0
     rafId = requestAnimationFrame(loop)
@@ -239,7 +253,12 @@ function syncLoop() {
 onMounted(() => {
   ctx = canvasEl.value ? canvasEl.value.getContext('2d') : null
   if (typeof ResizeObserver !== 'undefined' && canvasEl.value) {
-    resizeObs = new ResizeObserver(() => drawFrame())
+    // 尺寸变化既可能是窗口缩放，也可能是侧栏在 208 / 56 之间切换：
+    // 前者要重绘，后者还要让 rAF 跟着启停，所以两个都要调。
+    resizeObs = new ResizeObserver(() => {
+      drawFrame()
+      syncLoop()
+    })
     resizeObs.observe(canvasEl.value.parentElement)
   }
   drawFrame()
@@ -344,15 +363,13 @@ watch(() => [state.online, state.sysOnline, state.prefs.sniffing, state.prefs.li
   color: var(--c-hint);
 }
 
-/* 图标栏模式：速率文字放不下，只保留迷你图 */
-@media (max-width: 720px) {
-  .spd-row {
+/* 图标栏模式：侧栏净宽只有约 32px，30 个采样点会被挤成一条色带，
+   既读不出趋势也压掉了底部状态行。整块隐藏，流量在首页仍有完整图表。
+   判定基准是侧栏自身宽度（与 App.vue 的图标栏查询同一口径），
+   窗口宽度变了或将来侧栏改成可拖拽宽度，这里都会自动跟随。 */
+@container sidebar (max-width: 120px) {
+  .side-traffic {
     display: none;
-  }
-
-  .graph-box {
-    height: 44px;
-    margin-bottom: 4px;
   }
 }
 </style>

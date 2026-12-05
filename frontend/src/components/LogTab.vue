@@ -1,21 +1,22 @@
 <template>
   <div class="page logs">
-    <div class="page-head">
-      <div class="page-title">
-        <i class="fas fa-file-alt"></i>{{ t('log.title') }}
+    <PageHeader :title="t('log.title')" icon="fas fa-file-alt">
+      <template #meta>
         <span class="count-chip">{{ tf('log.count', filtered.length) }}</span>
-      </div>
-      <div class="toolbar">
-        <div class="search">
-          <i class="fas fa-search"></i>
-          <input v-model="keyword" type="text" :placeholder="t('log.search')"/>
+      </template>
+      <template #actions>
+        <div class="toolbar">
+          <div class="search">
+            <i class="fas fa-search" aria-hidden="true"></i>
+            <input v-model="keyword" type="text" :placeholder="t('log.search')" :aria-label="t('log.search')"/>
+          </div>
+          <label class="chk"><input v-model="autoScroll" type="checkbox"/>{{ t('log.autoScroll') }}</label>
+          <button class="btn icon-btn" @click="clear">
+            <i class="fas fa-eraser" aria-hidden="true"></i>{{ t('log.clear') }}
+          </button>
         </div>
-        <label class="chk"><input v-model="autoScroll" type="checkbox"/>{{ t('log.autoScroll') }}</label>
-        <button class="btn icon-btn" @click="clear">
-          <i class="fas fa-eraser"></i>{{ t('log.clear') }}
-        </button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <div class="card filter-card">
       <button v-for="lv in levels" :key="lv.key"
@@ -29,10 +30,7 @@
 
     <div class="card log-card">
       <div ref="box" class="log-box">
-        <div v-if="!filtered.length" class="empty">
-          <i class="far fa-folder-open"></i>
-          <span>{{ t('log.empty') }}</span>
-        </div>
+        <EmptyState v-if="!filtered.length" icon="far fa-folder-open" :title="t('log.empty')"/>
         <!-- key 用 time+message 而不是数组下标：日志是头插/尾插混合的，
              下标 key 在 splice 后全部错位，Vue 会把整列 DOM 复用出错误内容。 -->
         <div v-for="(l, i) in filtered" :key="l.time + '|' + l.message + '|' + i" class="log-row"
@@ -51,6 +49,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { state, showToast } from '../store'
 import { t, tf } from '../i18n'
+import PageHeader from './ui/PageHeader.vue'
+import EmptyState from './ui/EmptyState.vue'
 
 const level = ref('all')
 const keyword = ref('')
@@ -160,33 +160,12 @@ watch(
   overflow: hidden;
 }
 
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  flex: 0 0 auto;
-}
-
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 800;
-}
-
-.page-title i {
-  color: var(--c-info);
-}
-
 .count-chip {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--c-info);
-  background: var(--c-accent-soft);
-  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--accent);
+  background: var(--accent-subtle);
+  border-radius: var(--radius-pill);
   padding: 1px 9px;
 }
 
@@ -349,18 +328,4 @@ watch(
 .log-row.lv-error .log-msg { color: var(--c-error); }
 .log-row.lv-warn .log-msg { color: #b45309; }
 .log-row.lv-success .log-msg { color: var(--c-success); }
-
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 40px 0;
-  color: var(--c-hint);
-  font-family: inherit;
-}
-
-.empty i {
-  font-size: 26px;
-}
 </style>

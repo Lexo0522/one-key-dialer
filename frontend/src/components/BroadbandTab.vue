@@ -1,10 +1,6 @@
 <template>
   <div class="page broadband">
-    <div class="page-head">
-      <div class="page-title">
-        <i class="fas fa-network-wired"></i>{{ t('broadband.title') }}
-      </div>
-    </div>
+    <PageHeader :title="t('broadband.title')" icon="fas fa-network-wired"/>
 
     <!-- 连接状态条：状态 / 在线时长 / 会话流量 / PPP 详情（IP、协商速率） -->
     <section class="card status-card">
@@ -45,9 +41,7 @@
 
     <div class="bb-grid">
       <!-- 宽带账号 -->
-      <section class="card settings-card">
-        <div class="card-title"><i class="fas fa-user"></i>{{ t('broadband.group.account') }}</div>
-
+      <SectionCard class="settings-card" :title="t('broadband.group.account')" icon="fas fa-user">
         <div class="row">
           <label class="field-label">{{ t('broadband.username') }}</label>
           <input v-model.trim="form.username" type="text" autocomplete="off" @keydown.enter.prevent="save"/>
@@ -89,20 +83,19 @@
           </div>
           <div v-if="lastDial.detail" class="dr-detail">{{ lastDial.detail }}</div>
         </div>
-      </section>
+      </SectionCard>
 
       <!-- 拨号设备 -->
-      <section class="card settings-card">
-        <div class="card-title"><i class="fas fa-ethernet"></i>{{ t('broadband.group.device') }}</div>
-
+      <SectionCard class="settings-card" :title="t('broadband.group.device')" icon="fas fa-ethernet">
         <div class="row">
           <label class="field-label">{{ t('broadband.device.label') }}</label>
           <select v-model="selectedPort" :disabled="deviceBusy || !devices.length" @change="applyDevice">
             <option v-if="!devices.length" value="">{{ t('broadband.device.none') }}</option>
             <option v-for="d in devices" :key="d.port" :value="d.port">{{ d.device }} [{{ d.port }}]</option>
           </select>
-          <button class="btn refresh-btn" :disabled="deviceBusy" :title="t('broadband.device.refresh')" @click="refreshDevices">
-            <span class="refresh-icon" :class="{ spinning: deviceBusy }" aria-hidden="true">⟳</span>
+          <button class="btn refresh-btn" :disabled="deviceBusy" :title="t('broadband.device.refresh')"
+                  :aria-label="t('broadband.device.refresh')" @click="refreshDevices">
+            <i class="fas fa-sync-alt" :class="{ spinning: deviceBusy }" aria-hidden="true"></i>
           </button>
         </div>
         <div class="hint" :class="{ ok: !!deviceNote && !applying }">
@@ -120,19 +113,18 @@
             </span>
           </div>
         </div>
-      </section>
+      </SectionCard>
     </div>
 
     <!-- 一键诊断 -->
-    <section class="card diag-card">
-      <div class="diag-head">
-        <div class="card-title"><i class="fas fa-stethoscope"></i>{{ t('broadband.diag.title') }}</div>
+    <SectionCard class="diag-card" :title="t('broadband.diag.title')" icon="fas fa-stethoscope">
+      <template #actions>
         <button class="btn btn-primary" :disabled="diag.running" @click="runDiag">
-          <i v-if="diag.running" class="fas fa-circle-notch fa-spin"></i>
+          <i v-if="diag.running" class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
           {{ diag.running ? t('broadband.diag.running') : t('broadband.diag.run') }}
         </button>
-      </div>
-      <div class="hint"><i class="fas fa-info-circle"></i>{{ t('broadband.diag.hint') }}</div>
+      </template>
+      <div class="hint"><i class="fas fa-info-circle" aria-hidden="true"></i>{{ t('broadband.diag.hint') }}</div>
 
       <div v-if="diag.steps.length" class="diag-steps">
         <div v-for="(s, i) in diag.steps" :key="i" class="diag-step">
@@ -143,7 +135,12 @@
           {{ diag.ok ? t('broadband.diag.summaryOk') : t('broadband.diag.summaryFail') }}
         </div>
       </div>
-    </section>
+      <!-- 未运行时不要留一块空卡片：给出说明，并让面板撑满页面剩余高度。
+           诊断结果是「输出区」，固定高度比页面底部悬空一段更自然。 -->
+      <div v-else class="diag-empty">
+        <EmptyState icon="far fa-clipboard" :title="t('broadband.diag.emptyTitle')"/>
+      </div>
+    </SectionCard>
   </div>
 </template>
 
@@ -155,6 +152,9 @@ import {
 } from '../store'
 import { api } from '../bridge'
 import { t, tf } from '../i18n'
+import PageHeader from './ui/PageHeader.vue'
+import SectionCard from './ui/SectionCard.vue'
+import EmptyState from './ui/EmptyState.vue'
 
 // ------------------------------------------------------------ 连接状态条 ----
 
@@ -353,25 +353,6 @@ onUnmounted(stopPppPolling)
   overflow-y: auto;
 }
 
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: 0 0 auto;
-}
-
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 800;
-}
-
-.page-title i {
-  color: var(--c-info);
-}
-
 /* 连接状态条 */
 .status-card {
   flex: 0 0 auto;
@@ -468,7 +449,8 @@ onUnmounted(stopPppPolling)
   align-items: stretch;
 }
 
-@media (max-width: 900px) {
+/* 内容区不足 700px 时账号/设备改为上下堆叠（两张卡各需约 340px） */
+@container main (max-width: 700px) {
   .bb-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -478,12 +460,6 @@ onUnmounted(stopPppPolling)
   display: flex;
   flex-direction: column;
   padding: 16px 18px;
-}
-
-.settings-card > .card-title {
-  padding-bottom: 10px;
-  margin-bottom: 4px;
-  border-bottom: 1px dashed var(--c-table-grid);
 }
 
 .row {
@@ -644,22 +620,17 @@ onUnmounted(stopPppPolling)
   flex: 0 0 32px;
 }
 
-.refresh-icon {
-  display: inline-block;
-  font-family: Arial, sans-serif;
-  font-size: 23px;
-  line-height: 1;
-  transform: translateY(-1px);
+/* 与其余页面的刷新按钮统一用图标，不再用文字字形「⟳」 */
+.refresh-btn i {
+  font-size: var(--text-sm);
 }
 
-.refresh-icon.spinning {
-  animation: refresh-rotate .8s linear infinite;
+.refresh-btn .spinning {
+  animation: broadband-spin .9s linear infinite;
 }
 
-@keyframes refresh-rotate {
-  to {
-    transform: translateY(-1px) rotate(360deg);
-  }
+@keyframes broadband-spin {
+  to { transform: rotate(360deg); }
 }
 
 /* 物理网口插线状态 */
@@ -718,17 +689,11 @@ onUnmounted(stopPppPolling)
 
 /* 一键诊断 */
 .diag-card {
-  flex: 0 0 auto;
+  /* 诊断面板吃掉剩余高度：页面内容本来就短，否则底部会悬空近 200px */
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   padding: 14px 18px;
-}
-
-.diag-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
 }
 
 .diag-steps {
@@ -736,6 +701,15 @@ onUnmounted(stopPppPolling)
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* 未运行诊断时的占位：撑满卡片剩余空间并居中 */
+.diag-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
 }
 
 .diag-step {
