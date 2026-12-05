@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { __i18nTables } from './i18n.js'
-import { wifiPhaseView } from './wifiStatus.js'
+import { wifiAuthKind, wifiPhaseView } from './wifiStatus.js'
 
 // 副标题判定：busy（本应用发起的流程）与 phase（OS 接口瞬时相位）必须分开。
 // 混为一谈的后果就是用户什么都没点，状态卡却显示「连接中…」。
@@ -39,6 +39,38 @@ describe('wifiPhaseView', () => {
     for (const k of new Set(keys)) {
       expect(String(__i18nTables.zh[k] ?? '').trim(), `zh 缺 ${k}`).not.toBe('')
       expect(String(__i18nTables.en[k] ?? '').trim(), `en 缺 ${k}`).not.toBe('')
+    }
+  })
+})
+
+// 认证方式：后端（wlanAuthLabel）下发的是协议标识，界面需要译成
+// 「WPA2-个人版」这类用户能读的文案；认不出来时必须原样透出——
+// 0x… 十六进制码在排障时是唯一线索，不能吞成空字符串。
+describe('wifiAuthKind', () => {
+  const cases = [
+    ['Open', 'open'],
+    ['WEP', 'wep'],
+    ['WPA-PSK', 'wpa'],
+    ['WPA2-PSK', 'wpa2'],
+    ['WPA3-SAE', 'wpa3'],
+    ['802.1X', 'enterprise'],
+    ['0x0', ''],
+    ['', ''],
+    [undefined, '']
+  ]
+
+  for (const [auth, want] of cases) {
+    it(`${String(auth)} → ${want || '(原样展示)'}`, () => {
+      expect(wifiAuthKind(auth)).toBe(want)
+    })
+  }
+
+  it('已知归类在中英文案表里都有文案', () => {
+    const kinds = new Set(cases.map(([, k]) => k).filter(Boolean))
+    for (const k of kinds) {
+      const key = `wifi.auth.kind.${k}`
+      expect(String(__i18nTables.zh[key] ?? '').trim(), `zh 缺 ${key}`).not.toBe('')
+      expect(String(__i18nTables.en[key] ?? '').trim(), `en 缺 ${key}`).not.toBe('')
     }
   })
 })

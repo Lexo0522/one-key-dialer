@@ -9,7 +9,9 @@ export const PALETTES = {
     card: '#ffffff',
     border: '#d1d5db',
     borderLight: '#dadce0',
-    hint: '#969696',
+    // 2.96:1 → 5.01:1（白卡）/ 4.59:1（页背景）：原值承载 10~11px 说明文字，
+    // 低于 WCAG AA 的 4.5:1。改深一档后正文级小字才可读。
+    hint: '#68707b',
     text: '#1f2328',
     textSub: '#5b6470',
     tableGrid: '#e6e6e6',
@@ -36,7 +38,7 @@ export const PALETTES = {
     chartUp: '#f97316',
     chartDown: '#3b82f6',
     chartGrid: 'rgba(0, 0, 0, .07)',
-    chartAxis: '#9aa3af'
+    chartAxis: '#68707b'
   },
   dark: {
     success: '#34c77b',
@@ -47,7 +49,7 @@ export const PALETTES = {
     card: '#2b2d31',
     border: '#404349',
     borderLight: '#383b41',
-    hint: '#8a8f98',
+    hint: '#969ca6',
     text: '#d6d9e0',
     textSub: '#a2a8b3',
     tableGrid: '#383b41',
@@ -74,7 +76,7 @@ export const PALETTES = {
     chartUp: '#fb923c',
     chartDown: '#60a5fa',
     chartGrid: 'rgba(255, 255, 255, .08)',
-    chartAxis: '#6b7280'
+    chartAxis: '#969ca6'
   }
 }
 

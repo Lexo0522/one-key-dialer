@@ -35,3 +35,27 @@ export function wifiPhaseView(status) {
   }
   return { key: 'wifi.status.idle', trying: false }
 }
+
+/**
+ * 认证方式归类。
+ *
+ * 后端（internal/platform/wlan.go 的 wlanAuthLabel）下发的是一组固定标识：
+ * Open / WEP / WPA-PSK / WPA2-PSK / WPA3-SAE / 802.1X，认不出来时给 0x… 十六进制。
+ * 界面不能直接显示这些标识：WPA2-PSK 是协议名，不是给用户看的文案。
+ * 这里只做归类（纯函数、无 i18n 依赖，便于单测），文案由组件按 key 取。
+ *
+ * @param {string} auth
+ * @returns {'' | 'open' | 'wep' | 'wpa' | 'wpa2' | 'wpa3' | 'enterprise'}
+ *          空字符串表示未知，调用方应回退展示原始值（十六进制码仍有排障价值）。
+ */
+export function wifiAuthKind(auth) {
+  switch (auth) {
+    case 'Open': return 'open'
+    case 'WEP': return 'wep'
+    case 'WPA-PSK': return 'wpa'
+    case 'WPA2-PSK': return 'wpa2'
+    case 'WPA3-SAE': return 'wpa3'
+    case '802.1X': return 'enterprise'
+    default: return ''
+  }
+}
